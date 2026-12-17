@@ -144,8 +144,10 @@ Deno.serve(async (req: Request) => {
       const jobId = String(body.job_id || "");
       if (!jobId) return json({ error: "job_id wajib diisi." }, 400);
       const { data: job, error: jobError } = await admin.from("production_jobs")
-        .select("id,output_path").eq("id", jobId).eq("user_id", userId).maybeSingle();
-      if (jobError || !job?.output_path) return json({ error: "Hasil render tidak ditemukan." }, 404);
+        .select("id,output_path,status").eq("id", jobId).eq("user_id", userId).maybeSingle();
+      if (jobError || !job?.output_path || job.status !== "completed") {
+        return json({ error: "Hasil render selesai tidak ditemukan pada akun ini." }, 404);
+      }
       const { data: published, error: publicationError } = await admin.from("youtube_publications")
         .select("id").eq("user_id", userId).eq("production_job_id", jobId)
         .eq("status", "published").not("youtube_video_id", "is", null).limit(1).maybeSingle();
@@ -154,12 +156,13 @@ Deno.serve(async (req: Request) => {
       const folderId = await getYoutubeFolderId(userId, admin);
       const token = await accessToken(userId, admin);
       const fileId = String(job.output_path);
-      const metadataResponse = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "?fields=id,parents,trashed", {
+      const metadataResponse = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "?fields=id,name,mimeType,parents,trashed", {
         headers: { Authorization: "Bearer " + token },
       });
       const metadata = await metadataResponse.json();
-      if (!metadataResponse.ok || metadata.trashed || !Array.isArray(metadata.parents) || !metadata.parents.includes(folderId)) {
-        return json({ error: "File tidak ditemukan di folder YouTube milik akun ini." }, 404);
+      if (!metadataResponse.ok || metadata.trashed || metadata.mimeType !== "video/mp4" ||
+          !Array.isArray(metadata.parents) || !metadata.parents.includes(folderId)) {
+        return json({ error: "File MP4 tidak ditemukan di folder YouTube milik akun ini." }, 404);
       }
       const trashResponse = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId), {
         method: "PATCH",
