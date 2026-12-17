@@ -28,7 +28,9 @@ export default function VideoJadiPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");\n  const [youtubeVideoId, setYoutubeVideoId] = useState("");\n  const [publishing, setPublishing] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [youtubeVideoId, setYoutubeVideoId] = useState("");
+  const [publishing, setPublishing] = useState(false);
 
   const selectedJob = jobs.find((job) => job.id === selectedId);
 
@@ -66,6 +68,15 @@ export default function VideoJadiPage() {
 
   useEffect(() => {
     let active = true;
+    setYoutubeVideoId("");
+    async function loadPublication() {
+      if (!selectedJob || !userId) return;
+      const { data } = await supabase.from("youtube_publications").select("youtube_video_id")
+        .eq("production_job_id", selectedJob.id).eq("user_id", userId)
+        .not("youtube_video_id", "is", null).order("published_at", { ascending: false }).limit(1).maybeSingle();
+      if (active) setYoutubeVideoId(data?.youtube_video_id ?? "");
+    }
+    void loadPublication();
     async function loadSavedPreview() {
       setFile(null);
       setNotice("");
@@ -80,7 +91,7 @@ export default function VideoJadiPage() {
     }
     void loadSavedPreview();
     return () => { active = false; };
-  }, [selectedJob?.id, selectedJob?.thumbnail_path, supabase]);
+  }, [selectedJob?.id, selectedJob?.thumbnail_path, supabase, userId]);
 
   useEffect(() => {
     if (!file) return;
@@ -94,7 +105,7 @@ export default function VideoJadiPage() {
     setNotice("");
     if (!nextFile) return;
     if (!ACCEPTED_TYPES.includes(nextFile.type)) {
-      setError("Format file harus JPG, PNG, atau WEBP.");
+      setError("Format thumbnail YouTube harus JPG atau PNG.");
       return;
     }
     if (nextFile.size > MAX_BYTES) {
@@ -109,7 +120,7 @@ export default function VideoJadiPage() {
     setSaving(true);
     setError("");
     setNotice("");
-    const extension = file.type === "image/jpeg" ? "jpg" : file.type === "image/png" ? "png" : "webp";
+    const extension = file.type === "image/jpeg" ? "jpg" : "png";
     const path = `${userId}/${selectedJob.id}/thumbnail.${extension}`;
     const { error: uploadError } = await supabase.storage.from(BUCKET).upload(path, file, {
       upsert: true,
@@ -165,7 +176,21 @@ export default function VideoJadiPage() {
     setSaving(false);
   }
 
-  async function sendThumbnailToYouTube() {\n    if (!selectedJob || !savedPath || file || !youtubeVideoId) return;\n    setPublishing(true);\n    setError("");\n    setNotice("");\n    const { data, error: publishError } = await supabase.functions.invoke("youtube-thumbnail", { body: { production_job_id: selectedJob.id } });\n    if (publishError || !data?.success) {\n      setError(data?.error || publishError?.message || "Gagal mengirim thumbnail ke YouTube.");\n    } else {\n      setNotice("Thumbnail berhasil dipasang pada video YouTube.");\n    }\n    setPublishing(false);\n  }\n\n  async function removeThumbnail() {
+  async function sendThumbnailToYouTube() {
+    if (!selectedJob || !savedPath || file || !youtubeVideoId) return;
+    setPublishing(true);
+    setError("");
+    setNotice("");
+    const { data, error: publishError } = await supabase.functions.invoke("youtube-thumbnail", { body: { production_job_id: selectedJob.id } });
+    if (publishError || !data?.success) {
+      setError(data?.error || publishError?.message || "Gagal mengirim thumbnail ke YouTube.");
+    } else {
+      setNotice("Thumbnail berhasil dipasang pada video YouTube.");
+    }
+    setPublishing(false);
+  }
+
+  async function removeThumbnail() {
     if (!userId || !selectedJob || !savedPath) return;
     setSaving(true);
     setError("");
@@ -219,7 +244,8 @@ export default function VideoJadiPage() {
             <div className="file-rules"><span>JPG / PNG</span><span>Maksimal 2 MB</span><span>Disimpan privat</span></div>
             <label className="upload-zone"><CloudUpload size={19}/><span><b>{file ? file.name : savedPath ? "Ganti thumbnail" : "Pilih thumbnail dari komputer"}</b><small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · siap disimpan` : "Klik untuk memilih gambar"}</small></span><input type="file" accept="image/jpeg,image/png" onChange={(event) => chooseFile(event.target.files?.[0])}/></label>
             <div className="thumbnail-actions"><button className="save-button" onClick={() => void saveThumbnail()} disabled={!file || saving}>{saving ? <Loader2 className="spin" size={16}/> : <CheckCircle2 size={16}/>} Simpan thumbnail</button><button className="delete-button" onClick={() => void removeThumbnail()} disabled={!savedPath || saving}><Trash2 size={15}/> Hapus</button></div>
-            <div className="youtube-note"><Youtube size={17}/><span><b>Langkah publikasi berikutnya</b><small>Thumbnail ini disimpan untuk video terpilih. Pengiriman ke YouTube dilakukan saat proses “Upload video + thumbnail ke YouTube” diaktifkan dan koneksi channel sudah diverifikasi.</small></span></div>
+            <div className="youtube-note"><Youtube size={17}/><span><b>Publikasi thumbnail</b><small>{youtubeVideoId ? "Video YouTube sudah terdeteksi. Kirim thumbnail yang tersimpan langsung ke channel." : "Thumbnail dapat dikirim setelah video ini memiliki ID video YouTube dan channel sudah terhubung."}</small></span></div>
+            {youtubeVideoId && <button className="youtube-send-button" onClick={() => void sendThumbnailToYouTube()} disabled={!savedPath || !!file || publishing}>{publishing ? <Loader2 className="spin" size={16}/> : <Send size={16}/>} {publishing ? "Mengirim..." : "Kirim thumbnail ke YouTube"}</button>}
           </section>
         </div>
       }
