@@ -15,12 +15,36 @@ Independent ambient music and long-form video production workspace.
 ## Architecture
 
 - Web application: Next.js App Router + TypeScript.
-- Data/auth/storage: a dedicated Supabase project.
-- Rendering: separate worker process using FFmpeg.
-- YouTube: dedicated OAuth client and encrypted refresh-token storage.
+- Data/auth/storage: dedicated Supabase project `ebaicpkefdmkuzdmafib`.
+- Rendering: separate worker process using FFmpeg (not yet implemented in this repository).
+- YouTube OAuth and thumbnail publishing: Supabase Edge Functions.
+- Refresh tokens are AES-GCM encrypted before being stored; browser roles cannot read the encrypted token column.
+
+## Implemented
+
+- Private email magic-link sign-in page.
+- Video Jadi page with private thumbnail upload, preview, replacement, and deletion.
+- Private `kbmusik-thumbnails` bucket (JPEG/PNG, maximum 2 MB).
+- YouTube OAuth start/callback function with one-time expiring state.
+- YouTube channel connection screen.
+- `youtube-thumbnail` function to update the thumbnail of a video that already has a YouTube video ID.
+
+## Required deployment secrets
+
+Set these in Supabase Dashboard → Edge Functions → Secrets. Never commit them to Git:
+
+- `YOUTUBE_CLIENT_ID`
+- `YOUTUBE_CLIENT_SECRET`
+- `YOUTUBE_REDIRECT_URI=https://ebaicpkefdmkuzdmafib.supabase.co/functions/v1/youtube-oauth`
+- `TOKEN_ENCRYPTION_KEY` (32 random bytes as 64 hexadecimal characters)
+- `APP_BASE_URL` (the public origin of the deployed kbmusik web app)
+
+The Google OAuth consent screen must include the YouTube scopes used by the function, and the redirect URI must match exactly.
+
+## Not yet implemented
+
+- Background render worker and production-job creation flow.
+- Full YouTube video upload, playlist selection, scheduling, and publication retry workflow.
+- End-to-end OAuth and thumbnail test with the user's Google OAuth credentials.
 
 No credentials, code, or infrastructure are shared with other projects. Secrets belong in deployment environment variables, never in Git.
-
-## Status
-
-Foundation initialized. Product UI, worker implementation, OAuth flow, and deployment configuration are next.
