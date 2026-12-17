@@ -85,14 +85,14 @@ export default function Home() {
       if (!user) throw new Error("Sesi pengguna tidak ditemukan. Muat ulang Studio.");
       const safeName = file.name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || (kind === "audio" ? "audio" : "video");
       const path = user.id + "/" + crypto.randomUUID() + "-" + safeName;
-      const { error: storageError } = await supabase.storage.from("KBMusik-assets").upload(path, file, { contentType: file.type || undefined, upsert: false });
+      const { error: storageError } = await supabase.storage.from("kbmusik-assets").upload(path, file, { contentType: file.type || undefined, upsert: false });
       if (storageError) throw storageError;
       const { data, error: dbError } = await supabase.from("media_assets").insert({
         user_id: user.id, asset_type: kind, name: file.name, storage_path: path,
         mime_type: file.type || null, size_bytes: file.size, metadata: {},
       }).select("id,name,size_bytes").single();
       if (dbError) {
-        await supabase.storage.from("KBMusik-assets").remove([path]);
+        await supabase.storage.from("kbmusik-assets").remove([path]);
         throw dbError;
       }
       if (kind === "audio") setMusic(data);
