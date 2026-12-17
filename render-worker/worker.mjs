@@ -66,12 +66,13 @@ async function processJob(job) {
         if (error) console.error("Render heartbeat failed:", error.message);
       });
   }, 2 * 60 * 1000);
-  const dir = await mkdtemp(path.join(tmpdir(), "kbmusik-"));
-  const video = path.join(dir, "background-input");
-  const audio = path.join(dir, "music-input");
-  const output = path.join(dir, "final.mp4");
-  const seconds = Number(job.duration_hours) * 3600;
+  let dir = "";
   try {
+    dir = await mkdtemp(path.join(tmpdir(), "kbmusik-"));
+    const video = path.join(dir, "background-input");
+    const audio = path.join(dir, "music-input");
+    const output = path.join(dir, "final.mp4");
+    const seconds = Number(job.duration_hours) * 3600;
     await downloadAsset(job.user_id, job.video_storage_path, video);
     await downloadAsset(job.user_id, job.music_storage_path, audio);
     await updateJob(job.id, { progress: 3 });
@@ -88,25 +89,67 @@ async function processJob(job) {
       void updateJob(job.id, { progress: pct }).catch((error) => console.error("Progress update failed:", error.message));
     });
     const outputSize = (await stat(output)).size;
-    const sessionResponse = await driveRequest({
-      action: "create_output_upload", user_id: job.user_id,
-      name: `${job.title || "KBMusik"}-${job.id}.mp4`, size: outputSize,
-    });
-    const uploadInit = await sessionResponse.json();
-    if (uploadInit.existing_file?.id) {
-      const outputPath = uploadInit.existing_file.id;
-      await updateJob(job.id, {
-        status: "completed", progress: 100, output_path: outputPath,
-        finished_at: new Date().toISOString(), error_message: null,
-      });
-      console.log(`Recovered completed Google Drive output for ${job.id}: ${outputPath}`);
-      return;
-    }
-    const uploadUrl = uploadInit.upload_url;
-    if (!uploadUrl) throw new Error("Google Drive tidak mengembalikan URL upload.");
-    const uploadChunkSize = 64 * 1024 * 1024;
+    const { data: savedDriveSession, error: savedDriveSessionError } = await supabase
+      .from("drive_upload_sessions")
+      .select("session_url,file_size")
+      .eq("job_id", job.id)
+      .maybeSingle();
+    if (savedDriveSessionError) throw savedDriveSessionError;
+
+    let uploadUrl = savedDriveSession?.session_url || null;
     let uploaded = null;
-    for (let start = 0; start < outputSize; start += uploadChunkSize) {
+    let uploadOffset = 0;
+    if (savedDriveSession && Number(savedDriveSession.file_size) !== outputSize) {
+      await supabase.from("drive_upload_sessions").delete().eq("job_id", job.id);
+      uploadUrl = null;
+    }
+    if (uploadUrl) {
+      const probe = await fetch(uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Length": "0", "Content-Range": `bytes */${outputSize}` },
+        body: "",
+        duplex: "half",
+      });
+      if (probe.status === 200 || probe.status === 201) {
+        uploaded = await probe.json();
+        uploadOffset = outputSize;
+      } else if (probe.status === 308) {
+        const range = probe.headers.get("Range");
+        const match = range && /bytes=0-(\\d+)/.exec(range);
+        uploadOffset = match ? Number(match[1]) + 1 : 0;
+      } else if (probe.status === 404 || probe.status === 410) {
+        await supabase.from("drive_upload_sessions").delete().eq("job_id", job.id);
+        uploadUrl = null;
+      } else {
+        throw new Error("Gagal memeriksa sesi upload Google Drive: " + (await probe.text()).slice(0, 1200));
+      }
+    }
+    if (!uploadUrl) {
+      const sessionResponse = await driveRequest({
+        action: "create_output_upload", user_id: job.user_id,
+        name: `${job.title || "KBMusik"}-${job.id}.mp4`, size: outputSize,
+      });
+      const uploadInit = await sessionResponse.json();
+      if (uploadInit.existing_file?.id) {
+        await updateJob(job.id, {
+          status: "completed", progress: 100, output_path: uploadInit.existing_file.id,
+          finished_at: new Date().toISOString(), error_message: null,
+        });
+        await supabase.from("drive_upload_sessions").delete().eq("job_id", job.id);
+        console.log(`Recovered completed Google Drive output for ${job.id}: ${uploadInit.existing_file.id}`);
+        return;
+      }
+      uploadUrl = uploadInit.upload_url;
+      if (!uploadUrl) throw new Error("Google Drive tidak mengembalikan URL upload.");
+      const { error: saveSessionError } = await supabase.from("drive_upload_sessions").upsert({
+        job_id: job.id, user_id: job.user_id, session_url: uploadUrl,
+        file_size: outputSize, updated_at: new Date().toISOString(),
+      });
+      if (saveSessionError) throw saveSessionError;
+    }
+
+    const uploadChunkSize = 64 * 1024 * 1024;
+    for (let start = uploadOffset; start < outputSize; start += uploadChunkSize) {
       const end = Math.min(start + uploadChunkSize, outputSize);
       const chunkSize = end - start;
       const uploadResponse = await fetch(uploadUrl, {
@@ -121,6 +164,8 @@ async function processJob(job) {
       });
       if (uploadResponse.status === 308 && end < outputSize) {
         await updateJob(job.id, { progress: Math.min(99, 96 + Math.floor((end / outputSize) * 3)) });
+        await supabase.from("drive_upload_sessions")
+          .update({ updated_at: new Date().toISOString() }).eq("job_id", job.id);
         continue;
       }
       if (!uploadResponse.ok) throw new Error("Google Drive output upload failed: " + (await uploadResponse.text()).slice(0, 1500));
@@ -130,13 +175,14 @@ async function processJob(job) {
     const outputPath = uploaded?.id;
     if (!outputPath) throw new Error("Google Drive did not return the rendered file ID.");
     await updateJob(job.id, { status: "completed", progress: 100, output_path: outputPath, finished_at: new Date().toISOString(), error_message: null });
+    await supabase.from("drive_upload_sessions").delete().eq("job_id", job.id);
     console.log(`Completed ${job.id}; Google Drive file ${outputPath}`);
   } catch (error) {
     console.error(`Render failed for ${job.id}:`, error);
     await updateJob(job.id, { status: "failed", error_message: String(error?.message || error).slice(0, 2000), finished_at: new Date().toISOString() }).catch((e) => console.error("Could not mark failed:", e.message));
   } finally {
     clearInterval(renderHeartbeat);
-    await rm(dir, { recursive: true, force: true });
+    if (dir) await rm(dir, { recursive: true, force: true });
   }
 }
 
