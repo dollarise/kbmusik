@@ -38,6 +38,8 @@ export default function VideoJadiPage() {
   const [publishPrivacy, setPublishPrivacy] = useState<"private" | "unlisted" | "public">("private");
   const [publishAt, setPublishAt] = useState("");
   const [savingPublication, setSavingPublication] = useState(false);
+  const [publicationRows, setPublicationRows] = useState<Array<{id:string;title:string;status:string;scheduled_at:string|null;published_at:string|null;youtube_video_id:string|null;last_error:string|null}>>([]);
+  const [loadingPublications, setLoadingPublications] = useState(false);
 
   const selectedJob = jobs.find((job) => job.id === selectedId);
 
@@ -74,6 +76,20 @@ export default function VideoJadiPage() {
   useEffect(() => { void loadJobs(); }, [loadJobs]);
 
   useEffect(() => { setPublishTitle(selectedJob?.title ?? ""); }, [selectedJob?.id, selectedJob?.title]);
+
+  const loadPublicationHistory = useCallback(async () => {
+    if (!userId || !selectedJob) { setPublicationRows([]); return; }
+    setLoadingPublications(true);
+    const { data, error: historyError } = await supabase.from("youtube_publications")
+      .select("id,title,status,scheduled_at,published_at,youtube_video_id,last_error")
+      .eq("user_id", userId).eq("production_job_id", selectedJob.id)
+      .order("created_at", { ascending: false });
+    if (historyError) setError("Riwayat publikasi gagal dimuat: " + historyError.message);
+    else setPublicationRows(data ?? []);
+    setLoadingPublications(false);
+  }, [supabase, userId, selectedJob?.id]);
+
+  useEffect(() => { void loadPublicationHistory(); }, [loadPublicationHistory]);
 
   useEffect(() => {
     let active = true;
@@ -218,7 +234,7 @@ export default function VideoJadiPage() {
       status: "scheduled", idempotency_key: crypto.randomUUID(),
     });
     if (insertError) setError("Jadwal publikasi gagal disimpan: " + insertError.message);
-    else { setNotice("Jadwal publikasi tersimpan."); setPublishAt(""); }
+    else { setNotice("Jadwal publikasi tersimpan."); setPublishAt(""); await loadPublicationHistory(); }
     setSavingPublication(false);
   }
 
@@ -301,6 +317,19 @@ export default function VideoJadiPage() {
               <label>Privasi<select value={publishPrivacy} onChange={(event) => setPublishPrivacy(event.target.value as "private" | "unlisted" | "public")}><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select></label>
               <label>Waktu tayang (zona waktu perangkat)<input type="datetime-local" value={publishAt} onChange={(event) => setPublishAt(event.target.value)}/></label>
               <button className="youtube-send-button" onClick={() => void scheduleYouTubePublication()} disabled={!selectedJob?.output_path || !publishTitle.trim() || !publishAt || savingPublication}>{savingPublication ? <Loader2 className="spin" size={16}/> : <Send size={16}/>} Simpan jadwal publikasi</button>
+            </div>
+            <div className="youtube-note"><Youtube size={17}/><span><b>Riwayat publikasi</b><small>Status antrean dan tautan video YouTube untuk hasil render ini.</small></span></div>
+            <div className="publication-history">
+              {loadingPublications ? <p>Memuat riwayat publikasi...</p> : publicationRows.length === 0 ? <p>Belum ada jadwal publikasi untuk video ini.</p> : publicationRows.map((item) => (
+                <div className="publication-history-row" key={item.id}>
+                  <div><b>{item.title}</b><small>{item.scheduled_at ? "Jadwal: " + new Date(item.scheduled_at).toLocaleString("id-ID") : "Waktu jadwal tidak tersedia"}</small></div>
+                  <span className={"publication-status " + item.status}>{item.status === "scheduled" ? "Terjadwal" : item.status === "uploading" ? "Sedang upload" : item.status === "published" ? "Berhasil" : item.status === "failed" ? "Gagal" : item.status}</span>
+                  {item.youtube_video_id && <a href={"https://www.youtube.com/watch?v=" + item.youtube_video_id} target="_blank" rel="noreferrer">Buka video ↗</a>}
+                  {item.published_at && <small>Tayang: {new Date(item.published_at).toLocaleString("id-ID")}</small>}
+                  {item.last_error && <small className="publication-error">{item.last_error}</small>}
+                </div>
+              ))}
+              <button className="refresh-button" onClick={() => void loadPublicationHistory()} disabled={loadingPublications}><RefreshCw size={14}/> Perbarui status</button>
             </div>
           </section>
         </div>
