@@ -21,7 +21,7 @@ export default function DashboardPage() {
         return;
       }
       setEmail(data.session.user.email ?? "");
-      setIsSuperAdmin(data.session.user.email?.toLowerCase() === "edi@kbmusik.com" && Boolean(data.session.user.email_confirmed_at));
+      setIsSuperAdmin(data.session.user.email?.toLowerCase() === "edi@kbmusik.com" && data.session.user.app_metadata?.role === "super_admin");
       setChecking(false);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -29,7 +29,7 @@ export default function DashboardPage() {
       if (!session) router.replace("/login");
       else {
         setEmail(session.user.email ?? "");
-        setIsSuperAdmin(session.user.email?.toLowerCase() === "edi@kbmusik.com" && Boolean(session.user.email_confirmed_at));
+        setIsSuperAdmin(session.user.email?.toLowerCase() === "edi@kbmusik.com" && session.user.app_metadata?.role === "super_admin");
       }
     });
     return () => {
