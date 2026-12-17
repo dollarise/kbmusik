@@ -111,6 +111,13 @@ export default function VideoJadiPage() {
   useEffect(() => { void loadPublicationHistory(); }, [loadPublicationHistory]);
 
   useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadPublicationHistory();
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [loadPublicationHistory]);
+
+  useEffect(() => {
     let active = true;
     setYoutubeVideoId("");
     async function loadPublication() {
