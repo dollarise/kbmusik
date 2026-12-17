@@ -152,6 +152,16 @@ async function processScheduledPublication() {
 
   let tempDir = "";
   let hasUploadSession = false;
+  // Keep the lease alive during Drive download and long YouTube uploads.
+  const publicationHeartbeat = setInterval(() => {
+    void supabase.from("youtube_publications")
+      .update({ updated_at: new Date().toISOString() })
+      .eq("id", candidate.id)
+      .eq("status", "uploading")
+      .then(({ error }) => {
+        if (error) console.error("Publication heartbeat failed:", error.message);
+      });
+  }, 2 * 60 * 1000);
   try {
     const { data: savedSession, error: savedSessionError } = await supabase.from("youtube_upload_sessions")
       .select("session_url,file_size").eq("publication_id", candidate.id).maybeSingle();
@@ -174,16 +184,7 @@ async function processScheduledPublication() {
     const videoPath = path.join(tempDir, "video.mp4");
     const driveResponse = await driveRequest({ action: "download", user_id: candidate.user_id, file_id: job.output_path });
     if (!driveResponse.body) throw new Error("Google Drive mengembalikan file kosong.");
-    const publicationHeartbeat = setInterval(() => {
-      void supabase.from("youtube_publications").update({ updated_at: new Date().toISOString() })
-        .eq("id", candidate.id).eq("status", "uploading")
-        .then(({ error }) => { if (error) console.error("Publication heartbeat failed:", error.message); });
-    }, 2 * 60 * 1000);
-    try {
-      await pipeline(Readable.fromWeb(driveResponse.body), createWriteStream(videoPath));
-    } finally {
-      clearInterval(publicationHeartbeat);
-    }
+    await pipeline(Readable.fromWeb(driveResponse.body), createWriteStream(videoPath));
     const fileSize = (await stat(videoPath)).size;
     if (!fileSize) throw new Error("File video kosong.");
 
@@ -310,6 +311,7 @@ async function processScheduledPublication() {
     }).eq("id", candidate.id);
     console.error(`YouTube publication failed for ${candidate.id}:`, message);
   } finally {
+    clearInterval(publicationHeartbeat);
     if (tempDir) await rm(tempDir, { recursive: true, force: true });
   }
   return true;
