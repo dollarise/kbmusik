@@ -193,7 +193,7 @@ async function processScheduledPublication() {
         start = fileSize;
       } else if (probe.status === 308) {
         const range = probe.headers.get("Range");
-        const match = range && /bytes=0-(\\d+)/.exec(range);
+        const match = range && /bytes=0-(\d+)/.exec(range);
         start = match ? Number(match[1]) + 1 : 0;
       } else if (probe.status === 404 || probe.status === 410) {
         await supabase.from("youtube_publications").update({
@@ -241,13 +241,14 @@ async function processScheduledPublication() {
       });
       if (response.status === 308) {
         const range = response.headers.get("Range");
-        const match = range && /bytes=0-(\\d+)/.exec(range);
+        const match = range && /bytes=0-(\d+)/.exec(range);
         start = match ? Number(match[1]) + 1 : end;
         await supabase.from("youtube_publications").update({ updated_at: new Date().toISOString() }).eq("id", candidate.id).eq("status", "uploading");
         continue;
       }
       if (!response.ok) throw new Error("Upload ke YouTube gagal: " + (await response.text()).slice(0, 1200));
       uploadedVideo = await response.json();
+      start = fileSize;
     }
     const videoId = uploadedVideo?.id;
     if (!videoId) throw new Error("YouTube tidak mengembalikan ID video.");
