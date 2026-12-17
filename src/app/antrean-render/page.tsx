@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { ArrowLeft, RefreshCw, LoaderCircle, CheckCircle2, Clock3, AlertCircle, Download } from "lucide-react";
+import { ArrowLeft, RefreshCw, LoaderCircle, CheckCircle2, Clock3, AlertCircle, Download, RotateCcw } from "lucide-react";
 
 type Job = { id:string; title:string; duration_hours:number; status:string; progress:number; error_message:string|null; created_at:string; output_path:string|null };
 const labels:Record<string,string>={queued:"Dalam antrean",processing:"Sedang dirender",completed:"Selesai",failed:"Gagal",cancelled:"Dibatalkan"};
@@ -13,6 +13,7 @@ export default function AntreanRenderPage(){
  const [loading,setLoading]=useState(true);
  const [error,setError]=useState("");
  const [urls,setUrls]=useState<Record<string,string>>({});
+ const [retryingId,setRetryingId]=useState<string|null>(null);
  const load=useCallback(async()=>{
   setLoading(true);setError("");
   const {data:{user},error:authError}=await supabase.auth.getUser();
@@ -30,6 +31,18 @@ export default function AntreanRenderPage(){
   }
   setLoading(false);
  },[supabase]);
+ const retryJob=useCallback(async(job:Job)=>{
+  if(job.status!=="failed"||job.output_path||retryingId)return;
+  const {data:{user},error:authError}=await supabase.auth.getUser();
+  if(authError||!user){setError("Sesi Studio tidak ditemukan.");return;}
+  setRetryingId(job.id);setError("");
+  const {error:updateError}=await supabase.from("production_jobs").update({
+   status:"queued",progress:0,worker_id:null,started_at:null,finished_at:null,error_message:null,updated_at:new Date().toISOString()
+  }).eq("id",job.id).eq("user_id",user.id).eq("status","failed").is("output_path",null);
+  if(updateError)setError(updateError.message);
+  setRetryingId(null);
+  await load();
+ },[supabase,retryingId,load]);
  useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),15000);return()=>window.clearInterval(timer);},[load]);
  return <main style={{maxWidth:1000,margin:"0 auto",padding:"40px 24px",color:"var(--foreground,#f5f5f5)"}}>
   <a href="/" style={{display:"inline-flex",gap:8,alignItems:"center",marginBottom:24,color:"inherit",textDecoration:"none"}}><ArrowLeft size={16}/> Studio</a>
@@ -45,6 +58,7 @@ export default function AntreanRenderPage(){
     <div style={{height:8,background:"#333",borderRadius:20,overflow:"hidden",marginTop:18}}><div style={{height:"100%",width:`${job.progress}%`,background:job.status==="failed"?"#d66":"#83b6a2",transition:"width .3s"}}/></div>
     <div style={{display:"flex",justifyContent:"space-between",fontSize:12,opacity:.7,marginTop:7}}><span>Progres render</span><span>{job.progress}%</span></div>
     {job.error_message&&<p style={{color:"#ff9a9a",fontSize:13,marginBottom:0}}>{job.error_message}</p>}
+    {job.status==="failed"&&!job.output_path&&<button onClick={()=>void retryJob(job)} disabled={retryingId!==null} style={{display:"inline-flex",gap:8,alignItems:"center",marginTop:14,padding:"9px 12px",borderRadius:9,border:"1px solid #777",background:"transparent",color:"inherit",cursor:"pointer"}}><RotateCcw size={14}/>{retryingId===job.id?"Memasukkan ulang...":"Coba render ulang"}</button>}
     {urls[job.id]&&<a href={urls[job.id]} target="_blank" rel="noreferrer" style={{display:"inline-flex",gap:8,alignItems:"center",marginTop:14,color:"inherit"}}><Download size={15}/> Buka hasil MP4</a>}
    </article>)}</div>}
  </main>;
