@@ -116,7 +116,7 @@ async function processJob(job) {
 async function processScheduledPublication() {
   const now = new Date().toISOString();
   const { data: candidates, error: listError } = await supabase.from("youtube_publications")
-    .select("id,user_id,production_job_id,title,description,tags,privacy_status,scheduled_at")
+    .select("id,user_id,production_job_id,title,description,tags,privacy_status,scheduled_at,attempt_count")
     .eq("status", "scheduled").lte("scheduled_at", now).order("scheduled_at", { ascending: true }).limit(1);
   if (listError) throw listError;
   const candidate = candidates?.[0];
