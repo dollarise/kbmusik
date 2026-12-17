@@ -88,6 +88,21 @@ Deno.serve(async (req: Request) => {
   try {
     const body = await req.json();
     const action = String(body.action || "");
+    if (action === "file_info" && !isWorker) {
+      const fileId = String(body.file_id || "");
+      if (!fileId) return json({ error: "file_id wajib diisi." }, 400);
+      const [{ data: asset }, { data: job }] = await Promise.all([
+        admin.from("media_assets").select("id").eq("user_id", userId).eq("storage_path", fileId).maybeSingle(),
+        admin.from("production_jobs").select("id").eq("user_id", userId).eq("output_path", fileId).maybeSingle(),
+      ]);
+      if (!asset && !job) return json({ error: "File tidak ditemukan pada workspace ini." }, 404);
+      const token = await accessToken(userId, admin);
+      const response = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "?fields=id,name,mimeType,webViewLink,size", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      const result = await response.json();
+      return response.ok ? json(result) : json({ error: result.error?.message || "File Drive tidak ditemukan." }, response.status);
+    }
     if (action === "create_upload") {
       if (isWorker) return json({ error: "Action tidak diizinkan." }, 403);
       const name = String(body.name || "").slice(0, 240);
