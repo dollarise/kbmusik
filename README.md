@@ -15,8 +15,8 @@ Independent ambient music and long-form video production workspace.
 ## Architecture
 
 - Web application: Next.js App Router + TypeScript.
-- Data/auth/storage: dedicated Supabase project `ebaicpkefdmkuzdmafib`.
-- Rendering: separate worker process using FFmpeg (not yet implemented in this repository).
+- Data/auth/queue: dedicated Supabase project `ebaicpkefdmkuzdmafib`; media files are stored in Google Drive.
+- Rendering: separate FFmpeg worker; source media and rendered MP4 files are stored in Google Drive.
 - YouTube OAuth and thumbnail publishing: Supabase Edge Functions.
 - Refresh tokens are AES-GCM encrypted before being stored; browser roles cannot read the encrypted token column.
 
@@ -56,7 +56,7 @@ No credentials, code, or infrastructure are shared with other projects. Secrets 
 
 The FFmpeg worker lives in `render-worker/` and consumes jobs atomically through the
 `kbmusik_claim_next_job` Supabase RPC. It uses exactly one audio asset and one looping
-background video, then writes the MP4 to the private `kbmusik-renders` bucket.
+background video, then uploads the finished MP4 to Google Drive. Supabase stores only asset metadata, job state, and queue information (plus small private thumbnails).
 
 Run it in a container built from `render-worker/Dockerfile`. Required environment:
 - `SUPABASE_URL`
@@ -64,3 +64,5 @@ Run it in a container built from `render-worker/Dockerfile`. Required environmen
 - Optional: `WORKER_ID`, `POLL_INTERVAL_MS`, `FFMPEG_PRESET`, `FFMPEG_CRF`
 
 The worker must be deployed and running before a queued production job can render.
+
+Google OAuth now requests the `drive.file` scope alongside YouTube scopes. Reconnect the Google account once from Publikasi YouTube to grant Drive access. The Drive Edge Function uses the encrypted refresh token already stored in `youtube_connections`; no Google token is placed in the browser or GitHub. Optional `GOOGLE_DRIVE_FOLDER_ID` places uploads in a specific Drive folder; when unset, files are stored in the connected account's Drive root.
