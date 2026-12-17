@@ -48,3 +48,5 @@ The Google OAuth consent screen must include the YouTube scopes used by the func
 - End-to-end OAuth and thumbnail test with the user's Google OAuth credentials.
 
 No credentials, code, or infrastructure are shared with other projects. Secrets belong in deployment environment variables, never in Git.
+
+<!-- Cloudflare Pages deployment trigger: 2026-12-17 -->
