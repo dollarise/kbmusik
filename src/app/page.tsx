@@ -1,4 +1,4 @@
-import { AudioWaveform, Clapperboard, CloudUpload, Clock3, FolderOpen, Gauge, ListMusic, Settings2, Youtube } from "lucide-react";
+import { AudioWaveform, Clapperboard, CloudUpload, Clock3, FolderOpen, Gauge, ListMusic, Settings2, Youtube, LogIn } from "lucide-react";
 
 const nav = [
   { label: "Studio", icon: AudioWaveform, active: true },
@@ -6,6 +6,7 @@ const nav = [
   { label: "Video Jadi", icon: FolderOpen },
   { label: "Publikasi YouTube", icon: Youtube },
   { label: "Pengaturan", icon: Settings2 },
+  { label: "Login", icon: LogIn },
 ];
 
 const durations = ["1 Jam", "2 Jam", "3 Jam", "4 Jam", "5 Jam", "6 Jam", "8 Jam"];
@@ -16,11 +17,11 @@ export default function Home() {
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark"><AudioWaveform size={21}/></span><span>kbmusik<small>AMBIENT STUDIO</small></span></div>
         <div className="workspace-label">WORKSPACE</div>
-        <nav>{nav.map(({label, icon: Icon, active}) => <a className={active ? "nav-item active" : "nav-item"} href={label === "Video Jadi" ? "/video-jadi" : label === "Publikasi YouTube" ? "/youtube" : "#"} key={label}><Icon size={18}/>{label}</a>)}</nav>
+        <nav>{nav.map(({label, icon: Icon, active}) => <a className={active ? "nav-item active" : "nav-item"} href={label === "Video Jadi" ? "/video-jadi" : label === "Publikasi YouTube" ? "/youtube" : label === "Login" ? "/login" : "#"} key={label}><Icon size={18}/>{label}</a>)}</nav>
         <div className="sidebar-bottom"><div className="status-dot"/> Sistem siap digunakan <span className="version">v0.1</span></div>
       </aside>
       <section className="main-area">
-        <header className="topbar"><div><span className="eyebrow">AMBIENT PRODUCTION</span><h1>Studio</h1></div><div className="top-actions"><span className="cloud-state"><span className="status-dot"/> Workspace baru</span><div className="avatar">K</div></div></header>
+        <header className="topbar"><div><span className="eyebrow">AMBIENT PRODUCTION</span><h1>Studio</h1></div><div className="top-actions"><a href="/login" className="home-login-link"><LogIn size={15}/> Masuk</a><span className="cloud-state"><span className="status-dot"/> Workspace baru</span><div className="avatar">K</div></div></header>
         <div className="content">
           <section className="welcome"><div><span className="eyebrow">YOUR CREATIVE WORKSPACE</span><h2>Mulai produksi baru</h2><p>Bangun suasana, susun audio, lalu hasilkan video ambient berdurasi panjang.</p></div><div className="welcome-icon"><AudioWaveform size={34}/></div></section>
           <div className="section-heading"><div><h3>Produksi video</h3><p>Tentukan durasi dan siapkan materi produksi.</p></div><span className="step-tag">LANGKAH 01 / 03</span></div>
