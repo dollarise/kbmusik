@@ -114,7 +114,7 @@ export default function Home() {
         if (!response.ok) throw new Error(result.error || "Upload Google Drive gagal.");
         if (result.upload_status === 200) driveFileId = result.file?.id || "";
         else if (result.upload_status !== 308) throw new Error("Google Drive belum menerima potongan file.");
-        setUploadProgress(Math.min(99, Math.round((end / file.size) * 100)));
+        setUploadProgress(Math.min(99.9, Number(((end / file.size) * 100).toFixed(1))));
       }
       if (!driveFileId) throw new Error("Google Drive belum mengonfirmasi file selesai diunggah.");
       const { data, error: dbError } = await supabase.from("media_assets").insert({
