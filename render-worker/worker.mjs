@@ -55,6 +55,17 @@ async function updateJob(id, values) {
 }
 
 async function processJob(job) {
+  // Refresh the processing lease while a render is active, including long Drive transfers.
+  const renderHeartbeat = setInterval(() => {
+    void supabase.from("production_jobs")
+      .update({ updated_at: new Date().toISOString() })
+      .eq("id", job.id)
+      .eq("status", "processing")
+      .eq("worker_id", workerId)
+      .then(({ error }) => {
+        if (error) console.error("Render heartbeat failed:", error.message);
+      });
+  }, 2 * 60 * 1000);
   const dir = await mkdtemp(path.join(tmpdir(), "kbmusik-"));
   const video = path.join(dir, "background-input");
   const audio = path.join(dir, "music-input");
@@ -113,6 +124,7 @@ async function processJob(job) {
     console.error(`Render failed for ${job.id}:`, error);
     await updateJob(job.id, { status: "failed", error_message: String(error?.message || error).slice(0, 2000), finished_at: new Date().toISOString() }).catch((e) => console.error("Could not mark failed:", e.message));
   } finally {
+    clearInterval(renderHeartbeat);
     await rm(dir, { recursive: true, force: true });
   }
 }
