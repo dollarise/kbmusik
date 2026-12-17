@@ -66,3 +66,8 @@ Run it in a container built from `render-worker/Dockerfile`. Required environmen
 The worker must be deployed and running before a queued production job can render.
 
 Google OAuth now requests the `drive.file` scope alongside YouTube scopes. Reconnect the Google account once from Publikasi YouTube to grant Drive access. The Drive Edge Function uses the encrypted refresh token already stored in `youtube_connections`; no Google token is placed in the browser or GitHub. Optional `GOOGLE_DRIVE_FOLDER_ID` places uploads in a specific Drive folder; when unset, files are stored in the connected account's Drive root.
+
+
+## Separate Google connections
+
+KBMusik keeps Google Drive and YouTube authorization independent. `drive-oauth` stores its encrypted refresh token in `drive_connections` and requests only `drive.file`; `youtube-oauth` stores a separate encrypted refresh token in `youtube_connections` and requests only YouTube scopes. Drive media operations use only the Drive connection. Add the callback `https://ebaicpkefdmkuzdmafib.supabase.co/functions/v1/drive-oauth` to the Google OAuth client's authorized redirect URIs (the existing YouTube callback remains separate).
