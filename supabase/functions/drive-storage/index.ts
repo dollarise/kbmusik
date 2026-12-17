@@ -3,8 +3,8 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const GOOGLE_CLIENT_ID = Deno.env.get("YOUTUBE_CLIENT_ID")!;
-const GOOGLE_CLIENT_SECRET = Deno.env.get("YOUTUBE_CLIENT_SECRET")!;
+const GOOGLE_CLIENT_ID = Deno.env.get("DRIVE_CLIENT_ID")!;
+const GOOGLE_CLIENT_SECRET = Deno.env.get("DRIVE_CLIENT_SECRET")!;
 const TOKEN_ENCRYPTION_KEY = Deno.env.get("TOKEN_ENCRYPTION_KEY") || "";
 const DRIVE_FOLDER_ID = Deno.env.get("GOOGLE_DRIVE_FOLDER_ID") || "";
 const APP_BASE_URL = Deno.env.get("APP_BASE_URL") || "";
@@ -49,9 +49,15 @@ async function accessToken(userId: string, admin: ReturnType<typeof createClient
   if (!response.ok || !tokens.access_token) throw new Error("Token Google Drive gagal diperbarui. Hubungkan ulang Google Drive dari menu Pengaturan.");
   return tokens.access_token as string;
 }
-async function startUpload(token: string, name: string, mimeType: string, size: number) {
-  const metadata: Record<string, unknown> = { name };
-  if (DRIVE_FOLDER_ID) metadata.parents = [DRIVE_FOLDER_ID];
+async function getYoutubeFolderId(userId: string, admin: ReturnType<typeof createClient>) {
+  const { data, error } = await admin.from("drive_connections").select("youtube_folder_id").eq("user_id", userId).maybeSingle();
+  if (error) throw new Error("Gagal membaca folder YouTube: " + error.message);
+  if (!data?.youtube_folder_id) throw new Error("Folder YouTube belum disiapkan. Buka Pengaturan lalu klik Siapkan folder YouTube di Drive.");
+  return data.youtube_folder_id as string;
+}
+
+async function startUpload(token: string, name: string, mimeType: string, size: number, folderId: string) {
+  const metadata: Record<string, unknown> = { name, parents: [folderId] };
   const response = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,mimeType,webViewLink", {
     method: "POST",
     headers: {
@@ -103,6 +109,36 @@ Deno.serve(async (req: Request) => {
       const result = await response.json();
       return response.ok ? json(result) : json({ error: result.error?.message || "File Drive tidak ditemukan." }, response.status);
     }
+    if (action === "ensure_youtube_folder") {
+      if (isWorker) return json({ error: "Action tidak diizinkan." }, 403);
+      const token = await accessToken(userId, admin);
+      const q = new URLSearchParams({
+        q: "name = 'YouTube' and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+        fields: "files(id,name,mimeType,webViewLink)",
+        pageSize: "10",
+      });
+      const lookup = await fetch("https://www.googleapis.com/drive/v3/files?" + q.toString(), {
+        headers: { Authorization: "Bearer " + token },
+      });
+      const found = await lookup.json();
+      if (!lookup.ok) throw new Error(found.error?.message || "Gagal memeriksa folder Google Drive.");
+      if (found.files?.length) {
+        const existingFolder = found.files[0];
+        const { error: saveError } = await admin.from("drive_connections").update({ youtube_folder_id: existingFolder.id }).eq("user_id", userId);
+        if (saveError) throw new Error("Folder ditemukan, tetapi ID folder gagal disimpan: " + saveError.message);
+        return json({ created: false, folder: existingFolder });
+      }
+      const created = await fetch("https://www.googleapis.com/drive/v3/files?fields=id,name,mimeType,webViewLink", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "YouTube", mimeType: "application/vnd.google-apps.folder" }),
+      });
+      const folder = await created.json();
+      if (!created.ok) throw new Error(folder.error?.message || "Gagal membuat folder YouTube.");
+      const { error: saveError } = await admin.from("drive_connections").update({ youtube_folder_id: folder.id }).eq("user_id", userId);
+      if (saveError) throw new Error("Folder dibuat, tetapi ID folder gagal disimpan: " + saveError.message);
+      return json({ created: true, folder });
+    }
     if (action === "create_upload") {
       if (isWorker) return json({ error: "Action tidak diizinkan." }, 403);
       const name = String(body.name || "").slice(0, 240);
@@ -110,7 +146,8 @@ Deno.serve(async (req: Request) => {
       const size = Number(body.size);
       if (!name || !Number.isSafeInteger(size) || size < 1 || size > 10 * 1024 * 1024 * 1024) return json({ error: "Nama atau ukuran file tidak valid (maksimum 10 GB)." }, 400);
       const token = await accessToken(userId, admin);
-      const uploadUrl = await startUpload(token, name, mimeType, size);
+      const folderId = await getYoutubeFolderId(userId, admin);
+      const uploadUrl = await startUpload(token, name, mimeType, size, folderId);
       return json({ upload_url: uploadUrl });
     }
     if (!isWorker) return json({ error: "Aksi ini hanya untuk worker." }, 403);
@@ -121,7 +158,8 @@ Deno.serve(async (req: Request) => {
       const name = String(body.name || "kbmusik-render.mp4").slice(0, 240);
       const size = Number(body.size);
       if (!Number.isSafeInteger(size) || size < 1) return json({ error: "Ukuran output tidak valid." }, 400);
-      const uploadUrl = await startUpload(token, name, "video/mp4", size);
+      const folderId = await getYoutubeFolderId(userId, admin);
+      const uploadUrl = await startUpload(token, name, "video/mp4", size, folderId);
       return json({ upload_url: uploadUrl });
     }
     if (action === "download") {
