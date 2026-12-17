@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AudioWaveform, FolderOpen, Youtube, LogOut, Loader2, ArrowUpRight, ShieldCheck } from "lucide-react";
+import { AudioWaveform, FolderOpen, Youtube, LogOut, Loader2, ArrowUpRight, ShieldCheck, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 export default function DashboardPage() {
@@ -80,6 +80,12 @@ export default function DashboardPage() {
             <small>Kelola koneksi channel YouTube dan proses publikasi video.</small>
             <ArrowUpRight size={16}/>
           </a>
+          {isSuperAdmin && <a href="/admin/users">
+            <span><Users size={21}/></span>
+            <b>Manajemen Akun</b>
+            <small>Buat akun anggota workspace dan atur akses masuk.</small>
+            <ArrowUpRight size={16}/>
+          </a>}
         </div>
       </section>
     </main>
