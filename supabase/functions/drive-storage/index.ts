@@ -1,0 +1,134 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
+const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const GOOGLE_CLIENT_ID = Deno.env.get("YOUTUBE_CLIENT_ID")!;
+const GOOGLE_CLIENT_SECRET = Deno.env.get("YOUTUBE_CLIENT_SECRET")!;
+const TOKEN_ENCRYPTION_KEY = Deno.env.get("TOKEN_ENCRYPTION_KEY") || "";
+const DRIVE_FOLDER_ID = Deno.env.get("GOOGLE_DRIVE_FOLDER_ID") || "";
+const APP_BASE_URL = Deno.env.get("APP_BASE_URL") || "";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": APP_BASE_URL,
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Vary": "Origin",
+};
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+}
+function fromBase64(value: string) {
+  const binary = atob(value);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+async function decryptToken(value: string) {
+  if (!/^[0-9a-fA-F]{64}$/.test(TOKEN_ENCRYPTION_KEY)) throw new Error("TOKEN_ENCRYPTION_KEY belum dikonfigurasi.");
+  const [version, ivEncoded, cipherEncoded] = value.split(".");
+  if (version !== "v1" || !ivEncoded || !cipherEncoded) throw new Error("Format token Google tersimpan tidak valid.");
+  const keyBytes = new Uint8Array(TOKEN_ENCRYPTION_KEY.match(/.{2}/g)!.map((part) => parseInt(part, 16)));
+  const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["decrypt"]);
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64(ivEncoded) }, key, fromBase64(cipherEncoded));
+  return new TextDecoder().decode(plain);
+}
+async function accessToken(userId: string, admin: ReturnType<typeof createClient>) {
+  const { data: connection, error } = await admin.from("youtube_connections")
+    .select("encrypted_refresh_token,scopes").eq("user_id", userId).maybeSingle();
+  if (error || !connection?.encrypted_refresh_token) throw new Error("Hubungkan akun Google terlebih dahulu dari menu Publikasi YouTube.");
+  const scopes = Array.isArray(connection.scopes) ? connection.scopes : [];
+  if (!scopes.includes("https://www.googleapis.com/auth/drive.file")) {
+    throw new Error("Izin Google Drive belum aktif. Hubungkan ulang akun Google dari menu Publikasi YouTube.");
+  }
+  const refreshToken = await decryptToken(connection.encrypted_refresh_token);
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" }),
+  });
+  const tokens = await response.json();
+  if (!response.ok || !tokens.access_token) throw new Error("Token Google gagal diperbarui. Hubungkan ulang akun Google.");
+  return tokens.access_token as string;
+}
+async function startUpload(token: string, name: string, mimeType: string, size: number) {
+  const metadata: Record<string, unknown> = { name };
+  if (DRIVE_FOLDER_ID) metadata.parents = [DRIVE_FOLDER_ID];
+  const response = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,mimeType,webViewLink", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + token, "Content-Type": "application/json; charset=UTF-8",
+      "X-Upload-Content-Type": mimeType || "application/octet-stream", "X-Upload-Content-Length": String(size),
+    },
+    body: JSON.stringify(metadata),
+  });
+  if (!response.ok) throw new Error("Google Drive gagal membuat sesi upload: " + (await response.text()).slice(0, 500));
+  const uploadUrl = response.headers.get("Location");
+  if (!uploadUrl) throw new Error("Google Drive tidak mengembalikan URL sesi upload.");
+  return uploadUrl;
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  const authorization = req.headers.get("Authorization") || "";
+  const isWorker = authorization === "Bearer " + SERVICE_ROLE_KEY;
+  const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { autoRefreshToken: false, persistSession: false } });
+  let userId = "";
+  if (isWorker) {
+    // Worker actions are limited to files belonging to the supplied job owner.
+  } else {
+    if (!authorization.startsWith("Bearer ")) return json({ error: "Login diperlukan." }, 401);
+    const userClient = createClient(SUPABASE_URL, ANON_KEY, {
+      global: { headers: { Authorization: authorization } }, auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const { data, error } = await userClient.auth.getUser();
+    if (error || !data.user) return json({ error: "Sesi login tidak valid." }, 401);
+    userId = data.user.id;
+  }
+
+  try {
+    const body = await req.json();
+    const action = String(body.action || "");
+    if (action === "create_upload") {
+      if (isWorker) return json({ error: "Action tidak diizinkan." }, 403);
+      const name = String(body.name || "").slice(0, 240);
+      const mimeType = String(body.mime_type || "application/octet-stream");
+      const size = Number(body.size);
+      if (!name || !Number.isSafeInteger(size) || size < 1 || size > 10 * 1024 * 1024 * 1024) return json({ error: "Nama atau ukuran file tidak valid (maksimum 10 GB)." }, 400);
+      const token = await accessToken(userId, admin);
+      const uploadUrl = await startUpload(token, name, mimeType, size);
+      return json({ upload_url: uploadUrl });
+    }
+    if (!isWorker) return json({ error: "Aksi ini hanya untuk worker." }, 403);
+    userId = String(body.user_id || "");
+    if (!userId) return json({ error: "user_id wajib diisi." }, 400);
+    const token = await accessToken(userId, admin);
+    if (action === "create_output_upload") {
+      const name = String(body.name || "kbmusik-render.mp4").slice(0, 240);
+      const size = Number(body.size);
+      if (!Number.isSafeInteger(size) || size < 1) return json({ error: "Ukuran output tidak valid." }, 400);
+      const uploadUrl = await startUpload(token, name, "video/mp4", size);
+      return json({ upload_url: uploadUrl });
+    }
+    if (action === "download") {
+      const fileId = String(body.file_id || "");
+      if (!fileId) return json({ error: "file_id wajib diisi." }, 400);
+      const response = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "?alt=media", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      if (!response.ok || !response.body) return json({ error: "Google Drive gagal mengunduh file: " + (await response.text()).slice(0, 400) }, response.status || 502);
+      return new Response(response.body, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } });
+    }
+    if (action === "file_info") {
+      const fileId = String(body.file_id || "");
+      const response = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "?fields=id,name,mimeType,webViewLink,size", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      const result = await response.json();
+      return response.ok ? json(result) : json({ error: result.error?.message || "File Drive tidak ditemukan." }, response.status);
+    }
+    return json({ error: "Aksi tidak dikenal." }, 400);
+  } catch (error) {
+    console.error("Drive storage action failed", error);
+    return json({ error: error instanceof Error ? error.message : "drive_storage_failed" }, 500);
+  }
+});
