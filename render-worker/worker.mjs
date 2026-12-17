@@ -278,12 +278,22 @@ async function processScheduledPublication() {
     if (!videoId) throw new Error("YouTube tidak mengembalikan ID video.");
     let playlistWarning = null;
     if (candidate.playlist_id) {
-      const playlistResponse = await fetch("https://www.googleapis.com/youtube/v3/playlistItems?part=snippet", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${tokenPayload.access_token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ snippet: { playlistId: candidate.playlist_id, resourceId: { kind: "youtube#video", videoId } } }),
+      const existingEntry = await fetch("https://www.googleapis.com/youtube/v3/playlistItems?part=id&playlistId=" + encodeURIComponent(candidate.playlist_id) + "&videoId=" + encodeURIComponent(videoId) + "&maxResults=1", {
+        headers: { Authorization: `Bearer ${tokenPayload.access_token}` },
       });
-      if (!playlistResponse.ok) playlistWarning = "Video sudah tayang, tetapi gagal dimasukkan ke playlist: " + (await playlistResponse.text()).slice(0, 800);
+      if (!existingEntry.ok) {
+        playlistWarning = "Video sudah tayang, tetapi status playlist tidak dapat diperiksa: " + (await existingEntry.text()).slice(0, 500);
+      } else {
+        const existingData = await existingEntry.json();
+        if (!existingData.items?.length) {
+          const playlistResponse = await fetch("https://www.googleapis.com/youtube/v3/playlistItems?part=snippet", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${tokenPayload.access_token}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ snippet: { playlistId: candidate.playlist_id, resourceId: { kind: "youtube#video", videoId } } }),
+          });
+          if (!playlistResponse.ok) playlistWarning = "Video sudah tayang, tetapi gagal dimasukkan ke playlist: " + (await playlistResponse.text()).slice(0, 800);
+        }
+      }
     }
     const { error: finishError } = await supabase.from("youtube_publications").update({
       status: "published", youtube_video_id: videoId, published_at: new Date().toISOString(),
