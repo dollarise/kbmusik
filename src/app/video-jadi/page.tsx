@@ -82,6 +82,11 @@ export default function VideoJadiPage() {
 
   const loadYoutubePlaylists = useCallback(async () => {
     setLoadingPlaylists(true);
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData.user) { setYoutubePlaylists([]); setLoadingPlaylists(false); return; }
+    const { data: connection } = await supabase.from("youtube_connections").select("id")
+      .eq("user_id", authData.user.id).maybeSingle();
+    if (!connection) { setYoutubePlaylists([]); setLoadingPlaylists(false); return; }
     const { data, error: playlistError } = await supabase.functions.invoke("youtube-oauth", { body: { action: "list_playlists" } });
     if (playlistError || data?.error) setError(data?.error || "Daftar playlist YouTube gagal dimuat.");
     else setYoutubePlaylists(data?.playlists ?? []);
