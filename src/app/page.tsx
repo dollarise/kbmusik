@@ -89,20 +89,29 @@ export default function Home() {
       });
       if (sessionError) throw sessionError;
       if (!uploadSession?.upload_url) throw new Error(uploadSession?.error || "Google Drive gagal menyiapkan upload.");
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error("Sesi login berakhir. Muat ulang Studio.");
       const chunkSize = 8 * 1024 * 1024;
       let driveFileId = "";
       for (let start = 0; start < file.size; start += chunkSize) {
         const end = Math.min(start + chunkSize, file.size);
         const chunk = file.slice(start, end);
-        const response = await fetch(uploadSession.upload_url, {
-          method: "PUT",
-          headers: { "Content-Range": `bytes ${start}-${end - 1}/${file.size}` },
+        const response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/drive-storage`, {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + session.access_token,
+            apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "",
+            "x-drive-action": "upload_chunk",
+            "x-upload-url": uploadSession.upload_url,
+            "Content-Range": `bytes ${start}-${end - 1}/${file.size}`,
+            "Content-Type": "application/octet-stream",
+          },
           body: chunk,
         });
-        if (response.status === 308) continue;
-        if (!response.ok) throw new Error("Upload Google Drive gagal: " + (await response.text()).slice(0, 500));
-        const uploaded = await response.json();
-        driveFileId = uploaded.id || "";
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Upload Google Drive gagal.");
+        if (result.upload_status === 200) driveFileId = result.file?.id || "";
+        else if (result.upload_status !== 308) throw new Error("Google Drive belum menerima potongan file.");
       }
       if (!driveFileId) throw new Error("Google Drive belum mengonfirmasi file selesai diunggah.");
       const { data, error: dbError } = await supabase.from("media_assets").insert({
