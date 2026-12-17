@@ -56,7 +56,8 @@ export default function YouTubePage() {
   }, [supabase]);
 
   useEffect(() => {
-    void loadConnection();\n    void loadPublications();
+    void loadConnection();
+    void loadPublications();
     const params = new URLSearchParams(window.location.search);
     const status = params.get("youtube");
     if (status === "connected") setNotice("Akses YouTube berhasil dihubungkan.");
