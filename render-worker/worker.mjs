@@ -129,7 +129,7 @@ async function processScheduledPublication() {
     if (error) throw error;
     claimed = data;
   } else {
-    const staleBefore = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+    const staleBefore = new Date(Date.now() - 45 * 60 * 1000).toISOString();
     const { data: staleRows, error: staleError } = await supabase.from("youtube_publications")
       .select(selectFields).eq("status", "uploading").lt("updated_at", staleBefore)
       .order("updated_at", { ascending: true }).limit(1);
@@ -222,9 +222,11 @@ async function processScheduledPublication() {
         upload_session_url: uploadUrl, upload_file_size: fileSize, updated_at: new Date().toISOString(),
       }).eq("id", candidate.id).eq("status", "uploading");
       if (saveSessionError) throw saveSessionError;
+      candidate.upload_session_url = uploadUrl;
+      candidate.upload_file_size = fileSize;
     }
     const chunkSize = 64 * 1024 * 1024;
-    for (; start < fileSize; start += chunkSize) {
+    for (; start < fileSize;) {
       const end = Math.min(start + chunkSize, fileSize);
       const response = await fetch(uploadUrl, {
         method: "PUT",
@@ -240,7 +242,7 @@ async function processScheduledPublication() {
       if (response.status === 308) {
         const range = response.headers.get("Range");
         const match = range && /bytes=0-(\\d+)/.exec(range);
-        if (match) start = Number(match[1]);
+        start = match ? Number(match[1]) + 1 : end;
         await supabase.from("youtube_publications").update({ updated_at: new Date().toISOString() }).eq("id", candidate.id).eq("status", "uploading");
         continue;
       }
