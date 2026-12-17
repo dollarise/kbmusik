@@ -14,6 +14,8 @@ export default function SettingsPage() {
   const [connecting, setConnecting] = useState<"drive" | "youtube" | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [folderBusy, setFolderBusy] = useState(false);
+  const [folderMessage, setFolderMessage] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -46,6 +48,17 @@ export default function SettingsPage() {
     if (youtubeStatus === "error") setError("Koneksi YouTube gagal: " + (params.get("reason") || "unknown_error"));
     if (driveStatus || youtubeStatus) window.history.replaceState({}, "", "/pengaturan");
   }, [load]);
+
+  async function ensureYoutubeFolder() {
+    setFolderBusy(true); setFolderMessage(""); setError("");
+    const { data, error: invokeError } = await supabase.functions.invoke("drive-storage", { body: { action: "ensure_youtube_folder" } });
+    if (invokeError || data?.error || !data?.folder?.id) {
+      setError(invokeError?.message || data?.error || "Folder YouTube gagal disiapkan.");
+    } else {
+      setFolderMessage(data.created ? "Folder YouTube berhasil dibuat di Google Drive." : "Folder YouTube sudah tersedia di Google Drive.");
+    }
+    setFolderBusy(false);
+  }
 
   async function connect(kind: "drive" | "youtube") {
     setConnecting(kind); setError(""); setNotice("");
@@ -81,6 +94,11 @@ export default function SettingsPage() {
               {connecting === "drive" ? <Loader2 className="spin" size={16}/> : <ExternalLink size={16}/>}
               {drive ? "Hubungkan ulang Google Drive" : "Hubungkan Google Drive"}
             </button>
+            <button className="youtube-connect-button" onClick={() => void ensureYoutubeFolder()} disabled={!drive || folderBusy || connecting !== null}>
+              {folderBusy ? <Loader2 className="spin" size={16}/> : <Cloud size={16}/>}
+              Siapkan folder YouTube di Drive
+            </button>
+            {folderMessage && <small className="youtube-connect-footnote">{folderMessage}</small>}
           </section>
           <section className="youtube-connect-card settings-access-card">
             <div className="youtube-connect-icon"><Youtube size={30}/></div>
