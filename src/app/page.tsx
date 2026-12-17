@@ -24,6 +24,7 @@ export default function Home() {
   const [music, setMusic] = useState<Asset | null>(null);
   const [background, setBackground] = useState<Asset | null>(null);
   const [uploading, setUploading] = useState<"audio" | "video" | null>(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [creating, setCreating] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [stats, setStats] = useState({ queued: 0, processing: 0, completed: 0, ready: 0 });
@@ -80,6 +81,7 @@ export default function Home() {
       setMessage({ type: "error", text: "Ukuran file melebihi batas penyimpanan 50 GB." }); return;
     }
     setUploading(kind);
+    setUploadProgress(0);
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("Sesi pengguna tidak ditemukan. Muat ulang Studio.");
@@ -112,6 +114,7 @@ export default function Home() {
         if (!response.ok) throw new Error(result.error || "Upload Google Drive gagal.");
         if (result.upload_status === 200) driveFileId = result.file?.id || "";
         else if (result.upload_status !== 308) throw new Error("Google Drive belum menerima potongan file.");
+        setUploadProgress(Math.min(99, Math.round((end / file.size) * 100)));
       }
       if (!driveFileId) throw new Error("Google Drive belum mengonfirmasi file selesai diunggah.");
       const { data, error: dbError } = await supabase.from("media_assets").insert({
@@ -127,6 +130,7 @@ export default function Home() {
       setMessage({ type: "error", text: error instanceof Error ? error.message : "Upload gagal. Periksa koneksi dan izin penyimpanan." });
     } finally {
       setUploading(null);
+      setUploadProgress(0);
     }
   }
 
@@ -179,8 +183,8 @@ export default function Home() {
             <div className="duration-grid">{durations.map((d) => <button type="button" className={duration === d ? "duration selected" : "duration"} key={d} onClick={() => setDuration(d)}>{d} Jam{d === 4 && <span>POPULER</span>}</button>)}</div>
             <div className="field-grid"><label>Judul produksi<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Contoh: Rainy Evening by the Fireplace" maxLength={180}/></label><label>Durasi terpilih<input value={duration + " jam"} readOnly aria-label="Durasi terpilih"/></label></div>
             <div className="asset-grid">
-              <div className="asset-card"><div className="asset-icon"><FileAudio size={20}/></div><div className="asset-copy"><b>Musik ambient</b><p>{music ? music.name + " · " + formatSize(music.size_bytes) : "Pilih satu file audio utama"}</p></div><input ref={audioRef} type="file" accept="audio/*" hidden onChange={(e) => uploadAsset("audio", e.target.files?.[0])}/><button type="button" className="secondary" disabled={uploading !== null} onClick={() => audioRef.current?.click()}>{uploading === "audio" ? <><LoaderCircle size={13} className="spin"/> Mengunggah</> : music ? "Ganti audio" : "Pilih audio"}</button></div>
-              <div className="asset-card"><div className="asset-icon"><Film size={20}/></div><div className="asset-copy"><b>Video latar</b><p>{background ? background.name + " · " + formatSize(background.size_bytes) : "Pilih satu video background"}</p></div><input ref={videoRef} type="file" accept="video/*" hidden onChange={(e) => uploadAsset("video", e.target.files?.[0])}/><button type="button" className="secondary" disabled={uploading !== null} onClick={() => videoRef.current?.click()}>{uploading === "video" ? <><LoaderCircle size={13} className="spin"/> Mengunggah</> : background ? "Ganti video" : "Pilih video"}</button></div>
+              <div className="asset-card"><div className="asset-icon"><FileAudio size={20}/></div><div className="asset-copy"><b>Musik ambient</b><p>{uploading === "audio" ? "Mengunggah " + uploadProgress + "%" : music ? music.name + " · " + formatSize(music.size_bytes) : "Pilih satu file audio utama"}</p>{uploading === "audio" && <div className="upload-progress"><div style={{width: uploadProgress + "%"}} /></div>}</div><input ref={audioRef} type="file" accept="audio/*" hidden onChange={(e) => uploadAsset("audio", e.target.files?.[0])}/><button type="button" className="secondary" disabled={uploading !== null} onClick={() => audioRef.current?.click()}>{uploading === "audio" ? <><LoaderCircle size={13} className="spin"/> Mengunggah</> : music ? "Ganti audio" : "Pilih audio"}</button></div>
+              <div className="asset-card"><div className="asset-icon"><Film size={20}/></div><div className="asset-copy"><b>Video latar</b><p>{uploading === "video" ? "Mengunggah " + uploadProgress + "%" : background ? background.name + " · " + formatSize(background.size_bytes) : "Pilih satu video background"}</p>{uploading === "video" && <div className="upload-progress"><div style={{width: uploadProgress + "%"}} /></div>}</div><input ref={videoRef} type="file" accept="video/*" hidden onChange={(e) => uploadAsset("video", e.target.files?.[0])}/><button type="button" className="secondary" disabled={uploading !== null} onClick={() => videoRef.current?.click()}>{uploading === "video" ? <><LoaderCircle size={13} className="spin"/> Mengunggah</> : background ? "Ganti video" : "Pilih video"}</button></div>
             </div>
             {message && <div className={"studio-feedback " + message.type}>{message.type === "success" ? <CheckCircle2 size={16}/> : <AlertCircle size={16}/>}<span>{message.text}</span></div>}
             <div className="panel-footer"><span>Format mengikuti file audio/video yang didukung browser.</span><button type="button" className="primary" disabled={creating || uploading !== null || !signedIn || !title.trim() || !music || !background} onClick={createProduction}>{creating ? <><LoaderCircle size={15} className="spin"/> Menyimpan</> : <><Clapperboard size={16}/> Buat produksi</>}</button></div>
