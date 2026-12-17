@@ -43,3 +43,7 @@
 .youtube-publications-panel .card-heading p{font-size:11px;color:#8492a3;margin:0}
 .publication-manage-link{display:inline-flex;margin:0 0 12px;color:#a8d6c8;font-size:11px;text-decoration:none}
 .publication-empty{padding:13px;border:1px dashed #344451;border-radius:8px;color:#8c9aa8;font-size:11px}
+
+
+.upload-progress{height:5px;width:100%;max-width:260px;margin-top:8px;border-radius:99px;overflow:hidden;background:#26333b}
+.upload-progress>div{height:100%;border-radius:99px;background:#83b7a8;transition:width .2s ease}
