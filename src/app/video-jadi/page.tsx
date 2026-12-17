@@ -43,6 +43,7 @@ export default function VideoJadiPage() {
   const [savingPublication, setSavingPublication] = useState(false);
   const [publicationRows, setPublicationRows] = useState<Array<{id:string;title:string;status:string;scheduled_at:string|null;published_at:string|null;youtube_video_id:string|null;last_error:string|null}>>([]);
   const [loadingPublications, setLoadingPublications] = useState(false);
+  const [deletingOutput, setDeletingOutput] = useState(false);
 
   const selectedJob = jobs.find((job) => job.id === selectedId);
 
@@ -226,6 +227,26 @@ export default function VideoJadiPage() {
     setSaving(false);
   }
 
+  async function deletePublishedOutput() {
+    if (!selectedJob?.output_path || !youtubeVideoId || deletingOutput) return;
+    const confirmed = window.confirm("Hapus file MP4 hasil render dari Google Drive? Video yang sudah tayang di YouTube tidak akan terhapus.");
+    if (!confirmed) return;
+    setDeletingOutput(true);
+    setError("");
+    setNotice("");
+    const { data, error: deleteError } = await supabase.functions.invoke("drive-storage", {
+      body: { action: "delete_published_output", job_id: selectedJob.id },
+    });
+    if (deleteError || data?.error) {
+      setError(data?.error || deleteError?.message || "File hasil render gagal dihapus.");
+    } else {
+      setNotice("File MP4 hasil render dipindahkan ke Sampah Google Drive. Video YouTube tetap aman.");
+      setOutputLink("");
+      await loadJobs();
+    }
+    setDeletingOutput(false);
+  }
+
   async function scheduleYouTubePublication() {
     if (!userId || !selectedJob?.output_path || !publishTitle.trim() || !publishAt) return;
     setSavingPublication(true);
@@ -319,6 +340,7 @@ export default function VideoJadiPage() {
           <section className="thumbnail-card">
             <div className="card-heading"><div><h2>Thumbnail YouTube</h2><p>{selectedJob?.title}</p></div><span className="ratio-pill">16:9</span></div>
             {outputLink && <p className="drive-output-link"><a href={outputLink} target="_blank" rel="noreferrer">Buka video hasil render di Google Drive ↗</a></p>}
+            {selectedJob?.output_path && youtubeVideoId && <button className="delete-button" onClick={() => void deletePublishedOutput()} disabled={deletingOutput}>{deletingOutput ? <Loader2 className="spin" size={15}/> : <Trash2 size={15}/>} {deletingOutput ? "Menghapus file..." : "Hapus MP4 dari Google Drive"}</button>}
             <div className="thumbnail-preview">
               {previewUrl ? <img src={previewUrl} alt="Pratinjau thumbnail video"/> : <div className="preview-placeholder"><ImagePlus size={30}/><b>Belum ada thumbnail</b><span>Tambahkan gambar 16:9 dengan teks atau identitas visual.</span></div>}
             </div>
