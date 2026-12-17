@@ -89,7 +89,7 @@ export default function YouTubePage() {
             <button className="youtube-connect-button" onClick={() => void connect()} disabled={connecting}>{connecting ? <Loader2 className="spin" size={16}/> : <ExternalLink size={16}/>} Hubungkan ulang akun Google</button>
           </> : <>
             <h2>Hubungkan channel YouTube</h2>
-            <p className="youtube-connect-description">Masuk dengan akun Google yang memiliki channel tujuan. kbmusik hanya meminta izin untuk membaca informasi channel dan mengunggah video.</p>
+            <p className="youtube-connect-description">Masuk dengan akun Google yang memiliki channel tujuan. KBMusik hanya meminta izin untuk membaca informasi channel dan mengunggah video.</p>
             <button className="youtube-connect-button" onClick={() => void connect()} disabled={connecting}>{connecting ? <Loader2 className="spin" size={16}/> : <Youtube size={17}/>} Hubungkan dengan Google</button>
             <small className="youtube-connect-footnote">Anda akan diarahkan ke halaman persetujuan resmi Google.</small>
           </>}
