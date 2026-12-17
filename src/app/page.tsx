@@ -16,7 +16,7 @@ export default function Home() {
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark"><AudioWaveform size={21}/></span><span>kbmusik<small>AMBIENT STUDIO</small></span></div>
         <div className="workspace-label">WORKSPACE</div>
-        <nav>{nav.map(({label, icon: Icon, active}) => <a className={active ? "nav-item active" : "nav-item"} href={label === "Video Jadi" ? "/video-jadi" : "#"} key={label}><Icon size={18}/>{label}</a>)}</nav>
+        <nav>{nav.map(({label, icon: Icon, active}) => <a className={active ? "nav-item active" : "nav-item"} href={label === "Video Jadi" ? "/video-jadi" : label === "Publikasi YouTube" ? "/youtube" : "#"} key={label}><Icon size={18}/>{label}</a>)}</nav>
         <div className="sidebar-bottom"><div className="status-dot"/> Sistem siap digunakan <span className="version">v0.1</span></div>
       </aside>
       <section className="main-area">
