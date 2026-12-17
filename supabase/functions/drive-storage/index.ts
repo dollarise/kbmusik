@@ -11,7 +11,7 @@ const APP_BASE_URL = Deno.env.get("APP_BASE_URL") || "";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": APP_BASE_URL,
-  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-drive-action, x-upload-url, content-range",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
 };
@@ -89,6 +89,37 @@ Deno.serve(async (req: Request) => {
     const { data, error } = await userClient.auth.getUser();
     if (error || !data.user) return json({ error: "Sesi login tidak valid." }, 401);
     userId = data.user.id;
+  }
+
+  if (req.headers.get("x-drive-action") === "upload_chunk") {
+    if (isWorker || !userId) return json({ error: "Aksi tidak diizinkan." }, 403);
+    try {
+      const uploadUrl = req.headers.get("x-upload-url") || "";
+      const range = req.headers.get("Content-Range") || "";
+      const target = new URL(uploadUrl);
+      if (target.protocol !== "https:" || target.hostname !== "www.googleapis.com" || !target.pathname.startsWith("/upload/drive/v3/files")) {
+        return json({ error: "URL sesi upload Google Drive tidak valid." }, 400);
+      }
+      const rangeParts = range.startsWith("bytes ") ? range.slice(6).split("/") : [];
+      const spanParts = rangeParts[0]?.split("-") || [];
+      if (rangeParts.length !== 2 || spanParts.length !== 2 || !spanParts.every((part) => /^[0-9]+$/.test(part)) || !/^[0-9]+$/.test(rangeParts[1]) || !req.body) {
+        return json({ error: "Potongan file atau rentang upload tidak valid." }, 400);
+      }
+      const upstream = await fetch(target.toString(), {
+        method: "PUT",
+        headers: { "Content-Range": range, "Content-Type": "application/octet-stream" },
+        body: req.body,
+      });
+      if (upstream.status === 308) return json({ upload_status: 308, range: upstream.headers.get("Range") || null });
+      const payload = await upstream.text();
+      if (!upstream.ok) return json({ error: "Google Drive menolak upload: " + payload.slice(0, 500) }, upstream.status);
+      let uploaded: unknown = {};
+      try { uploaded = JSON.parse(payload); } catch { /* empty response */ }
+      return json({ upload_status: 200, file: uploaded });
+    } catch (error) {
+      console.error("Drive chunk proxy failed", error);
+      return json({ error: error instanceof Error ? error.message : "drive_chunk_upload_failed" }, 502);
+    }
   }
 
   try {
