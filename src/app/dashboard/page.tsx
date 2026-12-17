@@ -34,7 +34,7 @@ export default function DashboardPage() {
 
   return <main className="dashboard-page">
     <header className="dashboard-top">
-      <div className="brand"><span className="brand-mark"><AudioWaveform size={21}/></span><span>kbmusik<small>AMBIENT STUDIO</small></span></div>
+      <div className="brand"><span className="brand-mark"><AudioWaveform size={21}/></span><span>kbmusik<small>INSTRUMEN</small></span></div>
       <button className="dashboard-logout" onClick={logout}><LogOut size={16}/> Keluar</button>
     </header>
     <section className="dashboard-content">
