@@ -22,7 +22,10 @@ export default function AntreanRenderPage(){
    const rows=(data??[]) as Job[];setJobs(rows);
    const done=rows.filter(j=>j.status==="completed"&&j.output_path);
    const next:Record<string,string>={};
-   await Promise.all(done.map(async j=>{const {data}=await supabase.storage.from("kbmusik-renders").createSignedUrl(j.output_path!,3600);if(data?.signedUrl)next[j.id]=data.signedUrl;}));
+   await Promise.all(done.map(async j=>{
+    const {data:driveFile,error:driveError}=await supabase.functions.invoke("drive-storage",{body:{action:"file_info",file_id:j.output_path}});
+    if(!driveError&&driveFile?.webViewLink)next[j.id]=driveFile.webViewLink;
+   }));
    setUrls(next);
   }
   setLoading(false);
