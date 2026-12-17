@@ -31,6 +31,7 @@ export default function VideoJadiPage() {
   const [notice, setNotice] = useState("");
   const [youtubeVideoId, setYoutubeVideoId] = useState("");
   const [publishing, setPublishing] = useState(false);
+  const [outputLink, setOutputLink] = useState("");
 
   const selectedJob = jobs.find((job) => job.id === selectedId);
 
@@ -77,6 +78,13 @@ export default function VideoJadiPage() {
       if (active) setYoutubeVideoId(data?.youtube_video_id ?? "");
     }
     void loadPublication();
+    setOutputLink("");
+    async function loadDriveOutput() {
+      if (!selectedJob?.output_path) return;
+      const { data } = await supabase.functions.invoke("drive-storage", { body: { action: "file_info", file_id: selectedJob.output_path } });
+      if (active) setOutputLink(data?.webViewLink ?? "");
+    }
+    void loadDriveOutput();
     async function loadSavedPreview() {
       setFile(null);
       setNotice("");
@@ -238,6 +246,7 @@ export default function VideoJadiPage() {
 
           <section className="thumbnail-card">
             <div className="card-heading"><div><h2>Thumbnail YouTube</h2><p>{selectedJob?.title}</p></div><span className="ratio-pill">16:9</span></div>
+            {outputLink && <p className="drive-output-link"><a href={outputLink} target="_blank" rel="noreferrer">Buka video hasil render di Google Drive ↗</a></p>}
             <div className="thumbnail-preview">
               {previewUrl ? <img src={previewUrl} alt="Pratinjau thumbnail video"/> : <div className="preview-placeholder"><ImagePlus size={30}/><b>Belum ada thumbnail</b><span>Tambahkan gambar 16:9 dengan teks atau identitas visual.</span></div>}
             </div>
