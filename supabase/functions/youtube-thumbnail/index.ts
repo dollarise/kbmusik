@@ -73,7 +73,7 @@ Deno.serve(async (req: Request) => {
         .eq("user_id", authData.user.id)
         .maybeSingle(),
       admin.from("youtube_connections")
-        .select("encrypted_refresh_token,channel_id")
+        .select("encrypted_refresh_token,channel_id,scopes")
         .eq("user_id", authData.user.id)
         .maybeSingle(),
     ]);
@@ -91,8 +91,15 @@ Deno.serve(async (req: Request) => {
       .order("published_at", { ascending: false })
       .limit(1)
       .maybeSingle();
-    if (publicationError || !publication?.youtube_video_id) {
-      return json({ error: "Video ini belum memiliki ID video YouTube. Upload videonya terlebih dahulu." }, 409);
+    if (publicationError || !publication?.youtube_video_id || publication.status !== "published") {
+      return json({ error: "Video ini belum terkonfirmasi tayang di YouTube. Upload videonya terlebih dahulu." }, 409);
+    }
+    const scopes = Array.isArray(connection.scopes) ? connection.scopes : [];
+    if (!scopes.includes("https://www.googleapis.com/auth/youtube.force-ssl")) {
+      return json({ error: "Izin thumbnail belum tersedia. Hubungkan ulang YouTube dan setujui izin pengelolaan channel." }, 403);
+    }
+    if (!/^[A-Za-z0-9_-]{11}$/.test(publication.youtube_video_id)) {
+      return json({ error: "ID video YouTube tidak valid." }, 409);
     }
 
     const { data: image, error: imageError } = await admin.storage.from("kbmusik-thumbnails").download(job.thumbnail_path);
