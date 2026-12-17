@@ -8,3 +8,12 @@
 
 .dashboard-top .brand{padding:0}
 .dashboard-menu a>svg{margin-top:auto;color:#8fb8ad}
+
+
+.settings-access-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;max-width:1050px;margin:28px auto}
+.settings-access-card{width:100%;max-width:none;min-height:360px;display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:30px}
+.settings-access-card .youtube-connect-icon{margin-bottom:18px}
+.settings-access-card .youtube-connect-description{min-height:72px}
+.settings-access-card .connected-status{margin:12px 0}
+.settings-access-card .youtube-connect-button{margin-top:auto}
+@media(max-width:760px){.settings-access-grid{grid-template-columns:1fr;gap:16px}.settings-access-card{min-height:0;padding:22px}}
