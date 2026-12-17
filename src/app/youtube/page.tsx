@@ -20,6 +20,20 @@ export default function YouTubePage() {
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [publications, setPublications] = useState<Array<{id:string;title:string;status:string;scheduled_at:string|null;published_at:string|null;youtube_video_id:string|null;last_error:string|null}>>([]);
+  const [loadingPublications, setLoadingPublications] = useState(false);
+
+  const loadPublications = useCallback(async () => {
+    setLoadingPublications(true);
+    const { data: auth } = await supabase.auth.getUser();
+    if (!auth.user) { setPublications([]); setLoadingPublications(false); return; }
+    const { data, error: publicationError } = await supabase.from("youtube_publications")
+      .select("id,title,status,scheduled_at,published_at,youtube_video_id,last_error")
+      .eq("user_id", auth.user.id).order("created_at", { ascending: false }).limit(100);
+    if (publicationError) setError(publicationError.message);
+    else setPublications(data ?? []);
+    setLoadingPublications(false);
+  }, [supabase]);
 
   const loadConnection = useCallback(async () => {
     setLoading(true);
@@ -41,13 +55,13 @@ export default function YouTubePage() {
   }, [supabase]);
 
   useEffect(() => {
-    void loadConnection();
+    void loadConnection();\n    void loadPublications();
     const params = new URLSearchParams(window.location.search);
     const status = params.get("youtube");
     if (status === "connected") setNotice("Akses YouTube berhasil dihubungkan.");
     if (status === "error") setError("Koneksi Google belum berhasil: " + (params.get("reason") || "unknown_error"));
     if (status) window.history.replaceState({}, "", "/youtube");
-  }, [loadConnection]);
+  }, [loadConnection, loadPublications]);
 
   async function connect() {
     setConnecting(true);
@@ -95,6 +109,20 @@ export default function YouTubePage() {
           </>}
         </section>
       }
+      <section className="youtube-publications-panel">
+        <div className="card-heading"><div><h2>Riwayat & antrean publikasi</h2><p>Daftar video yang dijadwalkan, dikirim, atau sudah tayang.</p></div><button className="refresh-button" onClick={() => void loadPublications()} disabled={loadingPublications}><RefreshCw size={14}/> Perbarui</button></div>
+        <a className="publication-manage-link" href="/video-jadi">Pilih video jadi untuk membuat jadwal publikasi →</a>
+        {loadingPublications ? <p className="publication-empty">Memuat riwayat...</p> : publications.length === 0 ? <p className="publication-empty">Belum ada publikasi. Buat jadwal dari menu Video Jadi.</p> : <div className="publication-history">
+          {publications.map((item) => <div className="publication-history-row" key={item.id}>
+            <b>{item.title}</b>
+            <span className={"publication-status " + item.status}>{item.status === "scheduled" ? "Terjadwal" : item.status === "uploading" ? "Sedang upload" : item.status === "published" ? "Berhasil" : item.status === "failed" ? "Gagal" : item.status}</span>
+            <small>{item.scheduled_at ? "Jadwal: " + new Date(item.scheduled_at).toLocaleString("id-ID") : "Jadwal tidak tersedia"}</small>
+            {item.published_at && <small>Tayang: {new Date(item.published_at).toLocaleString("id-ID")}</small>}
+            {item.youtube_video_id && <a href={"https://www.youtube.com/watch?v=" + item.youtube_video_id} target="_blank" rel="noreferrer">Buka video YouTube ↗</a>}
+            {item.last_error && <small className="publication-error">{item.last_error}</small>}
+          </div>)}
+        </div>}
+      </section>
     </main>
   );
 }
