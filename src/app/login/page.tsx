@@ -20,7 +20,7 @@ export default function LoginPage() {
       password,
     });
     if (authError) setError(authError.message);
-    else window.location.assign("/");
+    else window.location.assign("/dashboard");
     setBusy(false);
   }
 
