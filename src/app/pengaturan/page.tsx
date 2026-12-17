@@ -25,12 +25,12 @@ export default function SettingsPage() {
       return;
     }
     const [d, y] = await Promise.all([
-      supabase.from("drive_connections").select("connected_at").eq("user_id", auth.user.id).maybeSingle(),
+      supabase.functions.invoke("drive-oauth", { body: { action: "status" } }),
       supabase.from("youtube_connections").select("connected_at,channel_title,channel_handle").eq("user_id", auth.user.id).maybeSingle(),
     ]);
     if (d.error) setError("Gagal membaca status Google Drive: " + d.error.message);
     if (y.error) setError("Gagal membaca status YouTube: " + y.error.message);
-    setDrive(d.data);
+    setDrive(d.data?.connected ? { connected_at: d.data.connected_at } : null);
     setYoutube(y.data);
     setLoading(false);
   }, [supabase]);
