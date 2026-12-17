@@ -24,16 +24,16 @@ export default function YouTubePage() {
   const [loadingPublications, setLoadingPublications] = useState(false);
   const [updatingPublication, setUpdatingPublication] = useState("");
 
-  const loadPublications = useCallback(async () => {
-    setLoadingPublications(true);
+  const loadPublications = useCallback(async (silent = false) => {
+    if (!silent) setLoadingPublications(true);
     const { data: auth } = await supabase.auth.getUser();
-    if (!auth.user) { setPublications([]); setLoadingPublications(false); return; }
+    if (!auth.user) { setPublications([]); if (!silent) setLoadingPublications(false); return; }
     const { data, error: publicationError } = await supabase.from("youtube_publications")
       .select("id,title,status,scheduled_at,published_at,youtube_video_id,last_error")
       .eq("user_id", auth.user.id).order("created_at", { ascending: false }).limit(100);
     if (publicationError) setError(publicationError.message);
     else setPublications(data ?? []);
-    setLoadingPublications(false);
+    if (!silent) setLoadingPublications(false);
   }, [supabase]);
 
   const loadConnection = useCallback(async () => {
@@ -54,6 +54,13 @@ export default function YouTubePage() {
     setConnection(data as Connection | null);
     setLoading(false);
   }, [supabase]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadPublications(true);
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [loadPublications]);
 
   useEffect(() => {
     void loadConnection();
@@ -138,7 +145,7 @@ export default function YouTubePage() {
         </section>
       }
       <section className="youtube-publications-panel">
-        <div className="card-heading"><div><h2>Riwayat & antrean publikasi</h2><p>Daftar video yang dijadwalkan, dikirim, atau sudah tayang.</p></div><button className="refresh-button" onClick={() => void loadPublications()} disabled={loadingPublications}><RefreshCw size={14}/> Perbarui</button></div>
+        <div className="card-heading"><div><h2>Riwayat & antrean publikasi</h2><p>Daftar video yang dijadwalkan, dikirim, atau sudah tayang. Status diperbarui otomatis setiap 15 detik.</p></div><button className="refresh-button" onClick={() => void loadPublications()} disabled={loadingPublications}><RefreshCw size={14}/> Perbarui</button></div>
         <a className="publication-manage-link" href="/video-jadi">Pilih video jadi untuk membuat jadwal publikasi →</a>
         {loadingPublications ? <p className="publication-empty">Memuat riwayat...</p> : publications.length === 0 ? <p className="publication-empty">Belum ada publikasi. Buat jadwal dari menu Video Jadi.</p> : <div className="publication-history">
           {publications.map((item) => <div className="publication-history-row" key={item.id}>
