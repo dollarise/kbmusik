@@ -295,7 +295,13 @@ export default function VideoJadiPage() {
       tags, playlist_id: selectedPlaylistId || null, privacy_status: publishPrivacy, scheduled_at: scheduledDate.toISOString(),
       status: "scheduled", idempotency_key: crypto.randomUUID(),
     });
-    if (insertError) setError("Jadwal publikasi gagal disimpan: " + insertError.message);
+    if (insertError) {
+      if (insertError.code === "23505") {
+        setError("Judul ini sudah digunakan pada jadwal atau video sebelumnya. Pilih judul yang benar-benar baru.");
+      } else {
+        setError("Jadwal publikasi gagal disimpan: " + insertError.message);
+      }
+    }
     else { setNotice("Jadwal publikasi tersimpan."); setPublishAt(""); await loadPublicationHistory(); }
     setSavingPublication(false);
   }
