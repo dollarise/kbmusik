@@ -40,7 +40,7 @@ export default function VideoJadiPage() {
       setUserId("");
       setJobs([]);
       setLoading(false);
-      setError("Silakan masuk terlebih dahulu untuk melihat Video Jadi.");
+      setError("Silakan masuk terlebih dahulu untuk melihat Video Jadi. Masuk melalui /login.");
       return;
     }
     setUserId(authData.user.id);
