@@ -50,3 +50,17 @@ The Google OAuth consent screen must include the YouTube scopes used by the func
 No credentials, code, or infrastructure are shared with other projects. Secrets belong in deployment environment variables, never in Git.
 
 <!-- Cloudflare Pages deployment trigger: 2026-12-17 -->
+
+
+## Render worker
+
+The FFmpeg worker lives in `render-worker/` and consumes jobs atomically through the
+`kbmusik_claim_next_job` Supabase RPC. It uses exactly one audio asset and one looping
+background video, then writes the MP4 to the private `kbmusik-renders` bucket.
+
+Run it in a container built from `render-worker/Dockerfile`. Required environment:
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY` (server-side secret only)
+- Optional: `WORKER_ID`, `POLL_INTERVAL_MS`, `FFMPEG_PRESET`, `FFMPEG_CRF`
+
+The worker must be deployed and running before a queued production job can render.
