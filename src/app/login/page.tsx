@@ -33,7 +33,7 @@ export default function LoginPage() {
   }
 
   return <main className="login-page"><section className="login-card">
-    <div className="login-brand"><span><AudioWaveform size={22}/></span><b>kbmusik<small>INSTRUMEN</small></b></div>
+    <div className="login-brand"><span><AudioWaveform size={22}/></span><b>KBMusik<small>INSTRUMEN</small></b></div>
     <span className="eyebrow">PRIVATE WORKSPACE</span><h1>Masuk ke workspace</h1>
     <p>Masuk menggunakan email dan password akun KBMusik.</p>
     <form onSubmit={submit}><label>Email<input type="email" required autoComplete="username" placeholder="nama@email.com" value={email} onChange={(event) => setEmail(event.target.value)}/></label>
