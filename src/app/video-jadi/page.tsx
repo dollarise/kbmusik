@@ -203,7 +203,7 @@ export default function VideoJadiPage() {
       {notice && <div className="feedback success"><CheckCircle2 size={16}/>{notice}</div>}
 
       {loading ? <div className="empty-state"><Loader2 className="spin" size={22}/> Memuat video...</div> :
-        !userId ? <div className="empty-state"><Youtube size={26}/><h2>Perlu masuk</h2><p>{error || "Masuk ke workspace untuk membuka daftar video."}</p></div> :
+        !userId ? <div className="empty-state"><Youtube size={26}/><h2>Perlu masuk</h2><p>{error || "Masuk ke workspace untuk membuka daftar video."}</p><a className="login-back" href="/login">Masuk ke workspace</a></div> :
         jobs.length === 0 ? <div className="empty-state"><ImagePlus size={28}/><h2>Belum ada video selesai</h2><p>Video yang berhasil dirender akan muncul di sini. Thumbnail dapat ditambahkan setelah video tersedia.</p></div> :
         <div className="video-layout">
           <section className="video-list-card">
