@@ -115,18 +115,36 @@ async function processJob(job) {
 
 async function processScheduledPublication() {
   const now = new Date().toISOString();
-  const { data: candidates, error: listError } = await supabase.from("youtube_publications")
-    .select("id,user_id,production_job_id,title,description,tags,playlist_id,privacy_status,scheduled_at,attempt_count")
-    .eq("status", "scheduled").lte("scheduled_at", now).order("scheduled_at", { ascending: true }).limit(1);
+  const selectFields = "id,user_id,production_job_id,title,description,tags,playlist_id,privacy_status,scheduled_at,attempt_count,upload_session_url,upload_file_size,updated_at";
+  const { data: dueRows, error: listError } = await supabase.from("youtube_publications")
+    .select(selectFields).eq("status", "scheduled").lte("scheduled_at", now)
+    .order("scheduled_at", { ascending: true }).limit(1);
   if (listError) throw listError;
-  const candidate = candidates?.[0];
-  if (!candidate) return false;
-
-  const { data: claimed, error: claimError } = await supabase.from("youtube_publications")
-    .update({ status: "uploading", attempt_count: Number(candidate.attempt_count || 0) + 1, updated_at: new Date().toISOString(), last_error: null })
-    .eq("id", candidate.id).eq("status", "scheduled").select("id").maybeSingle();
-  if (claimError) throw claimError;
+  let candidate = dueRows?.[0];
+  let claimed = null;
+  if (candidate) {
+    const { data, error } = await supabase.from("youtube_publications")
+      .update({ status: "uploading", attempt_count: Number(candidate.attempt_count || 0) + 1, updated_at: now, last_error: null })
+      .eq("id", candidate.id).eq("status", "scheduled").select(selectFields).maybeSingle();
+    if (error) throw error;
+    claimed = data;
+  } else {
+    const staleBefore = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+    const { data: staleRows, error: staleError } = await supabase.from("youtube_publications")
+      .select(selectFields).eq("status", "uploading").lt("updated_at", staleBefore)
+      .order("updated_at", { ascending: true }).limit(1);
+    if (staleError) throw staleError;
+    candidate = staleRows?.[0];
+    if (!candidate) return false;
+    const { data, error } = await supabase.from("youtube_publications")
+      .update({ updated_at: now })
+      .eq("id", candidate.id).eq("status", "uploading").eq("updated_at", candidate.updated_at)
+      .select(selectFields).maybeSingle();
+    if (error) throw error;
+    claimed = data;
+  }
   if (!claimed) return true;
+  candidate = claimed;
 
   let tempDir = "";
   try {
@@ -160,22 +178,53 @@ async function processScheduledPublication() {
       },
       status: { privacyStatus: candidate.privacy_status || "private" },
     };
-    const session = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${tokenPayload.access_token}`,
-        "Content-Type": "application/json; charset=UTF-8",
-        "X-Upload-Content-Type": "video/mp4",
-        "X-Upload-Content-Length": String(fileSize),
-      },
-      body: JSON.stringify(metadata),
-    });
-    if (!session.ok) throw new Error("YouTube gagal membuat sesi upload: " + (await session.text()).slice(0, 1200));
-    const uploadUrl = session.headers.get("Location");
-    if (!uploadUrl) throw new Error("YouTube tidak mengembalikan URL upload.");
-    const chunkSize = 64 * 1024 * 1024;
+    let uploadUrl = candidate.upload_session_url;
     let uploadedVideo = null;
-    for (let start = 0; start < fileSize; start += chunkSize) {
+    let start = 0;
+    if (uploadUrl && Number(candidate.upload_file_size) === fileSize) {
+      const probe = await fetch(uploadUrl, {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${tokenPayload.access_token}`, "Content-Length": "0", "Content-Range": `bytes */${fileSize}` },
+        body: "",
+        duplex: "half",
+      });
+      if (probe.status === 200 || probe.status === 201) {
+        uploadedVideo = await probe.json();
+        start = fileSize;
+      } else if (probe.status === 308) {
+        const range = probe.headers.get("Range");
+        const match = range && /bytes=0-(\\d+)/.exec(range);
+        start = match ? Number(match[1]) + 1 : 0;
+      } else if (probe.status === 404 || probe.status === 410) {
+        await supabase.from("youtube_publications").update({
+          status: "needs_review", last_error: "Sesi upload YouTube kedaluwarsa/tidak ditemukan. Perlu pemeriksaan manual untuk mencegah video duplikat.",
+          updated_at: new Date().toISOString(),
+        }).eq("id", candidate.id);
+        return true;
+      } else {
+        throw new Error("Gagal memeriksa sesi upload YouTube: " + (await probe.text()).slice(0, 1000));
+      }
+    } else {
+      const session = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${tokenPayload.access_token}`,
+          "Content-Type": "application/json; charset=UTF-8",
+          "X-Upload-Content-Type": "video/mp4",
+          "X-Upload-Content-Length": String(fileSize),
+        },
+        body: JSON.stringify(metadata),
+      });
+      if (!session.ok) throw new Error("YouTube gagal membuat sesi upload: " + (await session.text()).slice(0, 1200));
+      uploadUrl = session.headers.get("Location");
+      if (!uploadUrl) throw new Error("YouTube tidak mengembalikan URL upload.");
+      const { error: saveSessionError } = await supabase.from("youtube_publications").update({
+        upload_session_url: uploadUrl, upload_file_size: fileSize, updated_at: new Date().toISOString(),
+      }).eq("id", candidate.id).eq("status", "uploading");
+      if (saveSessionError) throw saveSessionError;
+    }
+    const chunkSize = 64 * 1024 * 1024;
+    for (; start < fileSize; start += chunkSize) {
       const end = Math.min(start + chunkSize, fileSize);
       const response = await fetch(uploadUrl, {
         method: "PUT",
@@ -188,7 +237,13 @@ async function processScheduledPublication() {
         body: createReadStream(videoPath, { start, end: end - 1 }),
         duplex: "half",
       });
-      if (response.status === 308) continue;
+      if (response.status === 308) {
+        const range = response.headers.get("Range");
+        const match = range && /bytes=0-(\\d+)/.exec(range);
+        if (match) start = Number(match[1]);
+        await supabase.from("youtube_publications").update({ updated_at: new Date().toISOString() }).eq("id", candidate.id).eq("status", "uploading");
+        continue;
+      }
       if (!response.ok) throw new Error("Upload ke YouTube gagal: " + (await response.text()).slice(0, 1200));
       uploadedVideo = await response.json();
     }
@@ -205,14 +260,15 @@ async function processScheduledPublication() {
     }
     const { error: finishError } = await supabase.from("youtube_publications").update({
       status: "published", youtube_video_id: videoId, published_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(), last_error: playlistWarning,
+      upload_session_url: null, upload_file_size: null, updated_at: new Date().toISOString(), last_error: playlistWarning,
     }).eq("id", candidate.id);
     if (finishError) throw finishError;
     console.log(`Published YouTube video ${videoId} for publication ${candidate.id}`);
   } catch (error) {
     const message = String(error?.message || error).slice(0, 2000);
     await supabase.from("youtube_publications").update({
-      status: "failed", last_error: message, updated_at: new Date().toISOString(),
+      status: candidate.upload_session_url ? "uploading" : "failed",
+      last_error: message, updated_at: new Date().toISOString(),
     }).eq("id", candidate.id);
     console.error(`YouTube publication failed for ${candidate.id}:`, message);
   } finally {
