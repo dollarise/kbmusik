@@ -36,3 +36,10 @@
 .publication-status.uploading{background:#29251a;border-color:#625332;color:#e6d39a}
 .publication-status.scheduled{background:#17232b;border-color:#304b5a;color:#b7d7e8}
 .publication-error{color:#efb8bd!important}
+
+.youtube-publications-panel{width:min(100%,1050px);margin:0 auto 35px;padding:20px;background:#111720;border:1px solid #202b38;border-radius:12px;color:#edf2f7}
+.youtube-publications-panel .card-heading{align-items:center}
+.youtube-publications-panel h2{font-size:15px;margin:0 0 5px}
+.youtube-publications-panel .card-heading p{font-size:11px;color:#8492a3;margin:0}
+.publication-manage-link{display:inline-flex;margin:0 0 12px;color:#a8d6c8;font-size:11px;text-decoration:none}
+.publication-empty{padding:13px;border:1px dashed #344451;border-radius:8px;color:#8c9aa8;font-size:11px}
