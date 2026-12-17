@@ -1,0 +1,32 @@
+name: KBMusik YouTube Publisher
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+concurrency:
+  group: kbmusik-youtube-publisher
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: render-worker/package.json
+      - name: Install worker dependencies
+        working-directory: render-worker
+        run: npm install --omit=dev
+      - name: Process scheduled YouTube publications
+        working-directory: render-worker
+        env:
+          SUPABASE_URL: https://ebaicpkefdmkuzdmafib.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          WORKER_ID: youtube-publisher-${{ github.run_id }}
+          WORKER_MODE: publish-only
+          POLL_INTERVAL_MS: "5000"
+          IDLE_EXIT_MS: "45000"
+        run: node worker.mjs
