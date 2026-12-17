@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AudioWaveform, Clapperboard, CloudUpload, Clock3, FolderOpen, Gauge, ListMusic, Settings2, Youtube, LogIn, LogOut } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AudioWaveform, Clapperboard, CloudUpload, Clock3, FolderOpen, Gauge, ListMusic, Settings2, Youtube, LogIn, LogOut, LoaderCircle, CheckCircle2, AlertCircle, FileAudio, Film } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 const nav = [
@@ -12,45 +12,156 @@ const nav = [
   { label: "Pengaturan", icon: Settings2 },
   { label: "Login", icon: LogIn },
 ];
+const durations = [1, 2, 3, 4, 5, 6, 8];
 
-const durations = ["1 Jam", "2 Jam", "3 Jam", "4 Jam", "5 Jam", "6 Jam", "8 Jam"];
+type Asset = { id: string; name: string; size_bytes: number };
 
 export default function Home() {
   const [email, setEmail] = useState("");
   const [signedIn, setSignedIn] = useState(false);
+  const [duration, setDuration] = useState(4);
+  const [title, setTitle] = useState("");
+  const [music, setMusic] = useState<Asset | null>(null);
+  const [background, setBackground] = useState<Asset | null>(null);
+  const [uploading, setUploading] = useState<"audio" | "video" | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [stats, setStats] = useState({ queued: 0, processing: 0, completed: 0, ready: 0 });
+  const audioRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLInputElement>(null);
+
+  const supabase = createClient();
+
+  async function loadWorkspace(userId: string) {
+    const { data } = await supabase.from("production_jobs").select("status").eq("user_id", userId);
+    const jobs = data ?? [];
+    setStats({
+      queued: jobs.filter((job) => job.status === "queued").length,
+      processing: jobs.filter((job) => job.status === "processing").length,
+      completed: jobs.filter((job) => job.status === "completed").length,
+      ready: jobs.filter((job) => job.status === "completed").length,
+    });
+  }
+
   useEffect(() => {
-    const supabase = createClient();
+    let alive = true;
     supabase.auth.getSession().then(({ data }) => {
-      setEmail(data.session?.user.email ?? "");
-      setSignedIn(Boolean(data.session));
+      if (!alive) return;
+      const user = data.session?.user;
+      setEmail(user?.email ?? "");
+      setSignedIn(Boolean(user));
+      if (user) loadWorkspace(user.id);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!alive) return;
       setEmail(session?.user.email ?? "");
       setSignedIn(Boolean(session));
+      if (session?.user) loadWorkspace(session.user.id);
+      else setStats({ queued: 0, processing: 0, completed: 0, ready: 0 });
     });
-    return () => listener.subscription.unsubscribe();
+    return () => { alive = false; listener.subscription.unsubscribe(); };
   }, []);
+
   async function logout() {
-    const supabase = createClient();
     await supabase.auth.signOut();
     window.location.assign("/login");
   }
+
+  async function uploadAsset(kind: "audio" | "video", file?: File) {
+    if (!file) return;
+    setMessage(null);
+    if (kind === "audio" && !file.type.startsWith("audio/")) {
+      setMessage({ type: "error", text: "Pilih file audio yang valid." }); return;
+    }
+    if (kind === "video" && !file.type.startsWith("video/")) {
+      setMessage({ type: "error", text: "Pilih file video yang valid." }); return;
+    }
+    if (file.size > 10 * 1024 * 1024 * 1024) {
+      setMessage({ type: "error", text: "Ukuran file melebihi batas penyimpanan 10 GB." }); return;
+    }
+    setUploading(kind);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error("Sesi pengguna tidak ditemukan. Muat ulang Studio.");
+      const safeName = file.name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || (kind === "audio" ? "audio" : "video");
+      const path = user.id + "/" + crypto.randomUUID() + "-" + safeName;
+      const { error: storageError } = await supabase.storage.from("kbmusik-assets").upload(path, file, { contentType: file.type || undefined, upsert: false });
+      if (storageError) throw storageError;
+      const { data, error: dbError } = await supabase.from("media_assets").insert({
+        user_id: user.id, asset_type: kind, name: file.name, storage_path: path,
+        mime_type: file.type || null, size_bytes: file.size, metadata: {},
+      }).select("id,name,size_bytes").single();
+      if (dbError) {
+        await supabase.storage.from("kbmusik-assets").remove([path]);
+        throw dbError;
+      }
+      if (kind === "audio") setMusic(data);
+      else setBackground(data);
+      setMessage({ type: "success", text: (kind === "audio" ? "Musik" : "Video latar") + " berhasil diunggah." });
+    } catch (error) {
+      setMessage({ type: "error", text: error instanceof Error ? error.message : "Upload gagal. Periksa koneksi dan izin penyimpanan." });
+    } finally {
+      setUploading(null);
+    }
+  }
+
+  async function createProduction() {
+    setMessage(null);
+    if (!signedIn) { setMessage({ type: "error", text: "Sesi Studio tidak ditemukan." }); return; }
+    if (!title.trim()) { setMessage({ type: "error", text: "Isi judul produksi terlebih dahulu." }); return; }
+    if (!music || !background) { setMessage({ type: "error", text: "Pilih satu file musik dan satu video latar terlebih dahulu." }); return; }
+    setCreating(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error("Sesi pengguna tidak ditemukan.");
+      const { error } = await supabase.from("production_jobs").insert({
+        user_id: user.id, title: title.trim(), duration_hours: duration,
+        music_asset_id: music.id, background_asset_id: background.id,
+        status: "queued", progress: 0,
+      });
+      if (error) throw error;
+      await loadWorkspace(user.id);
+      setMessage({ type: "success", text: "Produksi masuk antrean. Render akan dimulai saat worker KBMusik aktif." });
+      setTitle("");
+      setMusic(null);
+      setBackground(null);
+      if (audioRef.current) audioRef.current.value = "";
+      if (videoRef.current) videoRef.current.value = "";
+    } catch (error) {
+      setMessage({ type: "error", text: error instanceof Error ? error.message : "Produksi gagal dibuat." });
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  const formatSize = (bytes: number) => bytes >= 1024 * 1024 * 1024 ? (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB" : bytes >= 1024 * 1024 ? (bytes / (1024 * 1024)).toFixed(1) + " MB" : (bytes / 1024).toFixed(0) + " KB";
+
   return (
     <main className="shell">
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark"><AudioWaveform size={21}/></span><span>kbmusik<small>INSTRUMEN</small></span></div>
         <div className="workspace-label">WORKSPACE</div>
         <nav>{nav.filter(({label}) => label !== "Login" || !signedIn).map(({label, icon: Icon, active}) => <a className={active ? "nav-item active" : "nav-item"} href={label === "Video Jadi" ? "/video-jadi" : label === "Publikasi YouTube" ? "/youtube" : label === "Login" ? "/login" : "#"} key={label}><Icon size={18}/>{label}</a>)}</nav>
-        <div className="sidebar-bottom"><div className="status-dot"/> Sistem siap digunakan <span className="version">v0.1</span></div>
+        <div className="sidebar-bottom"><div className="status-dot"/> Sistem siap digunakan <span className="version">v0.2</span></div>
       </aside>
       <section className="main-area">
         <header className="topbar"><div><span className="eyebrow">AMBIENT PRODUCTION</span><h1>Studio</h1></div><div className="top-actions">{signedIn ? <><span className="cloud-state">{email}</span><button className="home-login-link" onClick={logout}><LogOut size={15}/> Keluar</button></> : <a href="/login" className="home-login-link"><LogIn size={15}/> Masuk</a>}<div className="avatar">{signedIn ? (email.charAt(0).toUpperCase() || "K") : "K"}</div></div></header>
         <div className="content">
-          <section className="welcome"><div><span className="eyebrow">YOUR CREATIVE WORKSPACE</span><h2>Mulai produksi baru</h2><p>Bangun suasana, susun audio, lalu hasilkan video ambient berdurasi panjang.</p></div><div className="welcome-icon"><AudioWaveform size={34}/></div></section>
-          <div className="section-heading"><div><h3>Produksi video</h3><p>Tentukan durasi dan siapkan materi produksi.</p></div><span className="step-tag">LANGKAH 01 / 03</span></div>
-          <section className="panel"><div className="panel-title"><div className="panel-icon"><Clapperboard size={19}/></div><div><h4>Pengaturan produksi</h4><p>Durasi video akhir</p></div></div><div className="duration-grid">{durations.map((d, i) => <button className={i === 3 ? "duration selected" : "duration"} key={d}>{d}{i === 3 && <span>POPULER</span>}</button>)}</div><div className="field-grid"><label>Judul produksi<input placeholder="Contoh: Rainy Evening by the Fireplace"/></label><label>Nama proyek<input placeholder="Nama internal (opsional)"/></label></div><div className="asset-grid"><div className="asset-card"><div className="asset-icon"><ListMusic size={20}/></div><div><b>Musik ambient</b><p>Pilih satu file audio utama</p></div><button className="secondary">Pilih audio</button></div><div className="asset-card"><div className="asset-icon"><Clapperboard size={20}/></div><div><b>Video latar</b><p>Pilih satu video background</p></div><button className="secondary">Pilih video</button></div></div><div className="panel-footer"><span>Pastikan materi sudah tersedia sebelum render.</span><button className="primary" disabled> <Clapperboard size={16}/> Buat produksi</button></div></section>
-          <div className="section-heading lower"><div><h3>Ringkasan workspace</h3><p>Pantau proses produksi dan publikasi.</p></div></div>
-          <div className="stats-grid"><div className="stat-card"><span className="stat-icon"><Clock3 size={18}/></span><span>Dalam antrean</span><strong>0</strong></div><div className="stat-card"><span className="stat-icon"><Gauge size={18}/></span><span>Sedang dirender</span><strong>0</strong></div><div className="stat-card"><span className="stat-icon"><FolderOpen size={18}/></span><span>Video selesai</span><strong>0</strong></div><div className="stat-card"><span className="stat-icon"><CloudUpload size={18}/></span><span>Siap dipublikasikan</span><strong>0</strong></div></div>
+          <section className="welcome"><div><span className="eyebrow">YOUR CREATIVE WORKSPACE</span><h2>Mulai produksi baru</h2><p>Atur durasi, unggah satu musik dan satu video latar, lalu masukkan ke antrean produksi.</p></div><div className="welcome-icon"><AudioWaveform size={34}/></div></section>
+          <div className="section-heading"><div><h3>Produksi video</h3><p>Lengkapi materi produksi sebelum membuat antrean.</p></div><span className="step-tag">LANGKAH 01 / 03</span></div>
+          <section className="panel">
+            <div className="panel-title"><div className="panel-icon"><Clapperboard size={19}/></div><div><h4>Pengaturan produksi</h4><p>Durasi video akhir</p></div></div>
+            <div className="duration-grid">{durations.map((d) => <button type="button" className={duration === d ? "duration selected" : "duration"} key={d} onClick={() => setDuration(d)}>{d} Jam{d === 4 && <span>POPULER</span>}</button>)}</div>
+            <div className="field-grid"><label>Judul produksi<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Contoh: Rainy Evening by the Fireplace" maxLength={180}/></label><label>Durasi terpilih<input value={duration + " jam"} readOnly aria-label="Durasi terpilih"/></label></div>
+            <div className="asset-grid">
+              <div className="asset-card"><div className="asset-icon"><FileAudio size={20}/></div><div className="asset-copy"><b>Musik ambient</b><p>{music ? music.name + " · " + formatSize(music.size_bytes) : "Pilih satu file audio utama"}</p></div><input ref={audioRef} type="file" accept="audio/*" hidden onChange={(e) => uploadAsset("audio", e.target.files?.[0])}/><button type="button" className="secondary" disabled={uploading !== null} onClick={() => audioRef.current?.click()}>{uploading === "audio" ? <><LoaderCircle size={13} className="spin"/> Mengunggah</> : music ? "Ganti audio" : "Pilih audio"}</button></div>
+              <div className="asset-card"><div className="asset-icon"><Film size={20}/></div><div className="asset-copy"><b>Video latar</b><p>{background ? background.name + " · " + formatSize(background.size_bytes) : "Pilih satu video background"}</p></div><input ref={videoRef} type="file" accept="video/*" hidden onChange={(e) => uploadAsset("video", e.target.files?.[0])}/><button type="button" className="secondary" disabled={uploading !== null} onClick={() => videoRef.current?.click()}>{uploading === "video" ? <><LoaderCircle size={13} className="spin"/> Mengunggah</> : background ? "Ganti video" : "Pilih video"}</button></div>
+            </div>
+            {message && <div className={"studio-feedback " + message.type}>{message.type === "success" ? <CheckCircle2 size={16}/> : <AlertCircle size={16}/>}<span>{message.text}</span></div>}
+            <div className="panel-footer"><span>Format mengikuti file audio/video yang didukung browser.</span><button type="button" className="primary" disabled={creating || uploading !== null || !signedIn || !title.trim() || !music || !background} onClick={createProduction}>{creating ? <><LoaderCircle size={15} className="spin"/> Menyimpan</> : <><Clapperboard size={16}/> Buat produksi</>}</button></div>
+          </section>
+          <div className="section-heading lower"><div><h3>Ringkasan workspace</h3><p>Jumlah antrean berdasarkan data produksi akun ini.</p></div></div>
+          <div className="stats-grid"><div className="stat-card"><span className="stat-icon"><Clock3 size={18}/></span><span>Dalam antrean</span><strong>{stats.queued}</strong></div><div className="stat-card"><span className="stat-icon"><Gauge size={18}/></span><span>Sedang dirender</span><strong>{stats.processing}</strong></div><div className="stat-card"><span className="stat-icon"><FolderOpen size={18}/></span><span>Video selesai</span><strong>{stats.completed}</strong></div><div className="stat-card"><span className="stat-icon"><CloudUpload size={18}/></span><span>Siap dipublikasikan</span><strong>{stats.ready}</strong></div></div>
           <footer>kbmusik <span>•</span> Independent Ambient Production Workspace</footer>
         </div>
       </section>
