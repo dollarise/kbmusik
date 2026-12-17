@@ -44,7 +44,7 @@ export default function YouTubePage() {
     void loadConnection();
     const params = new URLSearchParams(window.location.search);
     const status = params.get("youtube");
-    if (status === "connected") setNotice("Channel YouTube berhasil dihubungkan.");
+    if (status === "connected") setNotice("Google berhasil dihubungkan. Izin YouTube dan Google Drive sudah diperbarui.");
     if (status === "error") setError("Koneksi Google belum berhasil: " + (params.get("reason") || "unknown_error"));
     if (status) window.history.replaceState({}, "", "/youtube");
   }, [loadConnection]);
@@ -85,11 +85,11 @@ export default function YouTubePage() {
             <h2>{connection.channel_title || "Channel terhubung"}</h2>
             <p className="youtube-channel-id">{connection.channel_handle || connection.channel_id}</p>
             <div className="connected-status"><CheckCircle2 size={16}/> Terhubung dengan aman</div>
-            <p className="youtube-connect-description">Token refresh disimpan dalam bentuk terenkripsi di backend. Aplikasi tidak menampilkan atau mengirim token rahasia ke browser.</p>
+            <p className="youtube-connect-description">Token Google disimpan terenkripsi di backend. Izin ini digunakan untuk publikasi YouTube dan penyimpanan file musik, video latar, serta hasil render di Google Drive.</p>
             <button className="youtube-connect-button" onClick={() => void connect()} disabled={connecting}>{connecting ? <Loader2 className="spin" size={16}/> : <ExternalLink size={16}/>} Hubungkan ulang akun Google</button>
           </> : <>
             <h2>Hubungkan channel YouTube</h2>
-            <p className="youtube-connect-description">Masuk dengan akun Google yang memiliki channel tujuan. KBMusik hanya meminta izin untuk membaca informasi channel dan mengunggah video.</p>
+            <p className="youtube-connect-description">Masuk dengan akun Google yang memiliki channel tujuan. KBMusik meminta izin untuk membaca channel YouTube, mengunggah video, dan menyimpan file produksi ke Google Drive.</p>
             <button className="youtube-connect-button" onClick={() => void connect()} disabled={connecting}>{connecting ? <Loader2 className="spin" size={16}/> : <Youtube size={17}/>} Hubungkan dengan Google</button>
             <small className="youtube-connect-footnote">Anda akan diarahkan ke halaman persetujuan resmi Google.</small>
           </>}
