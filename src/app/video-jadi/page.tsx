@@ -37,6 +37,9 @@ export default function VideoJadiPage() {
   const [publishTags, setPublishTags] = useState("");
   const [publishPrivacy, setPublishPrivacy] = useState<"private" | "unlisted" | "public">("private");
   const [publishAt, setPublishAt] = useState("");
+  const [youtubePlaylists, setYoutubePlaylists] = useState<Array<{id:string;title:string;privacyStatus:string}>>([]);
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState("");
+  const [loadingPlaylists, setLoadingPlaylists] = useState(false);
   const [savingPublication, setSavingPublication] = useState(false);
   const [publicationRows, setPublicationRows] = useState<Array<{id:string;title:string;status:string;scheduled_at:string|null;published_at:string|null;youtube_video_id:string|null;last_error:string|null}>>([]);
   const [loadingPublications, setLoadingPublications] = useState(false);
@@ -76,6 +79,16 @@ export default function VideoJadiPage() {
   useEffect(() => { void loadJobs(); }, [loadJobs]);
 
   useEffect(() => { setPublishTitle(selectedJob?.title ?? ""); }, [selectedJob?.id, selectedJob?.title]);
+
+  const loadYoutubePlaylists = useCallback(async () => {
+    setLoadingPlaylists(true);
+    const { data, error: playlistError } = await supabase.functions.invoke("youtube-oauth", { body: { action: "list_playlists" } });
+    if (playlistError || data?.error) setError(data?.error || "Daftar playlist YouTube gagal dimuat.");
+    else setYoutubePlaylists(data?.playlists ?? []);
+    setLoadingPlaylists(false);
+  }, [supabase]);
+
+  useEffect(() => { if (userId) void loadYoutubePlaylists(); }, [userId, loadYoutubePlaylists]);
 
   const loadPublicationHistory = useCallback(async () => {
     if (!userId || !selectedJob) { setPublicationRows([]); return; }
@@ -230,7 +243,7 @@ export default function VideoJadiPage() {
     const { error: insertError } = await supabase.from("youtube_publications").insert({
       user_id: userId, production_job_id: selectedJob.id,
       title: publishTitle.trim().slice(0, 100), description: publishDescription.trim().slice(0, 5000),
-      tags, privacy_status: publishPrivacy, scheduled_at: scheduledDate.toISOString(),
+      tags, playlist_id: selectedPlaylistId || null, privacy_status: publishPrivacy, scheduled_at: scheduledDate.toISOString(),
       status: "scheduled", idempotency_key: crypto.randomUUID(),
     });
     if (insertError) setError("Jadwal publikasi gagal disimpan: " + insertError.message);
@@ -314,6 +327,8 @@ export default function VideoJadiPage() {
               <label>Judul YouTube<input value={publishTitle} maxLength={100} onChange={(event) => setPublishTitle(event.target.value)} placeholder="Judul video"/></label>
               <label>Deskripsi<textarea value={publishDescription} rows={5} maxLength={5000} onChange={(event) => setPublishDescription(event.target.value)} placeholder="Deskripsi video YouTube"/></label>
               <label>Tag, pisahkan dengan koma<input value={publishTags} onChange={(event) => setPublishTags(event.target.value)} placeholder="ambient music, sleep, rain"/></label>
+              <label>Playlist YouTube<select value={selectedPlaylistId} onChange={(event) => setSelectedPlaylistId(event.target.value)}><option value="">Jangan masukkan ke playlist</option>{youtubePlaylists.map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.title} · {playlist.privacyStatus}</option>)}</select></label>
+              <button type="button" className="refresh-button" onClick={() => void loadYoutubePlaylists()} disabled={loadingPlaylists}>{loadingPlaylists ? <Loader2 className="spin" size={14}/> : <RefreshCw size={14}/>} Muat ulang playlist</button>
               <label>Privasi<select value={publishPrivacy} onChange={(event) => setPublishPrivacy(event.target.value as "private" | "unlisted" | "public")}><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select></label>
               <label>Waktu tayang (zona waktu perangkat)<input type="datetime-local" value={publishAt} onChange={(event) => setPublishAt(event.target.value)}/></label>
               <button className="youtube-send-button" onClick={() => void scheduleYouTubePublication()} disabled={!selectedJob?.output_path || !publishTitle.trim() || !publishAt || savingPublication}>{savingPublication ? <Loader2 className="spin" size={16}/> : <Send size={16}/>} Simpan jadwal publikasi</button>
