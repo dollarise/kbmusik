@@ -397,23 +397,27 @@ async function recoverStaleRenderJobs() {
   if (data?.length) console.log("Recovered " + data.length + " stale render job(s).");
 }
 
-await recoverStaleRenderJobs();
-console.log(`KBMusik render worker online: ${workerId}`);
+const workerMode = process.env.WORKER_MODE || "all";
+if (workerMode !== "publish-only") await recoverStaleRenderJobs();
+console.log(`KBMusik ${workerMode} worker online: ${workerId}`);
 const idleExitMs = Number(process.env.IDLE_EXIT_MS || 45000);
 let idleSince = Date.now();
 while (true) {
   try {
-    // Prioritize due YouTube publications so a long render cannot delay scheduled uploads.
     const publicationWorked = await processScheduledPublication();
     if (publicationWorked) { idleSince = Date.now(); continue; }
 
-    const { data: job, error } = await supabase.rpc("kbmusik_claim_next_job", { p_worker_id: workerId });
-    if (error) throw error;
-    if (job) { idleSince = Date.now(); await processJob(job); }
-    else {
-      if (Date.now() - idleSince >= idleExitMs) { console.log("No queued render or publication jobs; worker exiting."); break; }
-      await sleep(Number(process.env.POLL_INTERVAL_MS || 5000));
+    if (workerMode !== "publish-only") {
+      const { data: job, error } = await supabase.rpc("kbmusik_claim_next_job", { p_worker_id: workerId });
+      if (error) throw error;
+      if (job) { idleSince = Date.now(); await processJob(job); continue; }
     }
+
+    if (Date.now() - idleSince >= idleExitMs) {
+      console.log("No due publication or render jobs; worker exiting.");
+      break;
+    }
+    await sleep(Number(process.env.POLL_INTERVAL_MS || 5000));
   } catch (error) {
     console.error("Worker loop error:", error);
     await sleep(10000);
