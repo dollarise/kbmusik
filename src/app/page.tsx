@@ -83,9 +83,6 @@ export default function Home() {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("Sesi pengguna tidak ditemukan. Muat ulang Studio.");
-      const { data: sessionData } = await supabase.auth.getSession();
-      const accessToken = sessionData.session?.access_token;
-      if (!accessToken) throw new Error("Sesi Google Drive tidak tersedia. Masuk ulang ke Studio.");
       const safeName = file.name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || (kind === "audio" ? "audio" : "video");
       const { data: uploadSession, error: sessionError } = await supabase.functions.invoke("drive-storage", {
         body: { action: "create_upload", name: safeName, mime_type: file.type || "application/octet-stream", size: file.size },
