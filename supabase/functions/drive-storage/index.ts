@@ -175,7 +175,7 @@ Deno.serve(async (req: Request) => {
       const name = String(body.name || "").slice(0, 240);
       const mimeType = String(body.mime_type || "application/octet-stream");
       const size = Number(body.size);
-      if (!name || !Number.isSafeInteger(size) || size < 1 || size > 10 * 1024 * 1024 * 1024) return json({ error: "Nama atau ukuran file tidak valid (maksimum 10 GB)." }, 400);
+      if (!name || !Number.isSafeInteger(size) || size < 1 || size > 50 * 1024 * 1024 * 1024) return json({ error: "Nama atau ukuran file tidak valid (maksimum 50 GB)." }, 400);
       const token = await accessToken(userId, admin);
       const folderId = await getYoutubeFolderId(userId, admin);
       const uploadUrl = await startUpload(token, name, mimeType, size, folderId);
