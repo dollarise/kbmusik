@@ -33,12 +33,12 @@ async function decryptToken(value: string) {
   return new TextDecoder().decode(plain);
 }
 async function accessToken(userId: string, admin: ReturnType<typeof createClient>) {
-  const { data: connection, error } = await admin.from("youtube_connections")
+  const { data: connection, error } = await admin.from("drive_connections")
     .select("encrypted_refresh_token,scopes").eq("user_id", userId).maybeSingle();
-  if (error || !connection?.encrypted_refresh_token) throw new Error("Hubungkan akun Google terlebih dahulu dari menu Publikasi YouTube.");
+  if (error || !connection?.encrypted_refresh_token) throw new Error("Hubungkan Google Drive terlebih dahulu dari menu Pengaturan.");
   const scopes = Array.isArray(connection.scopes) ? connection.scopes : [];
   if (!scopes.includes("https://www.googleapis.com/auth/drive.file")) {
-    throw new Error("Izin Google Drive belum aktif. Hubungkan ulang akun Google dari menu Publikasi YouTube.");
+    throw new Error("Izin Google Drive belum aktif. Hubungkan Google Drive dari menu Pengaturan.");
   }
   const refreshToken = await decryptToken(connection.encrypted_refresh_token);
   const response = await fetch("https://oauth2.googleapis.com/token", {
@@ -46,7 +46,7 @@ async function accessToken(userId: string, admin: ReturnType<typeof createClient
     body: new URLSearchParams({ client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" }),
   });
   const tokens = await response.json();
-  if (!response.ok || !tokens.access_token) throw new Error("Token Google gagal diperbarui. Hubungkan ulang akun Google.");
+  if (!response.ok || !tokens.access_token) throw new Error("Token Google Drive gagal diperbarui. Hubungkan ulang Google Drive dari menu Pengaturan.");
   return tokens.access_token as string;
 }
 async function startUpload(token: string, name: string, mimeType: string, size: number) {
