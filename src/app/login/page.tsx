@@ -14,7 +14,7 @@ export default function LoginPage() {
   useEffect(() => {
     let active = true;
     supabase.auth.getSession().then(({ data }) => {
-      if (active && data.session) window.location.replace("/");
+      if (active && data.session) window.location.replace("/dashboard");
     });
     return () => { active = false; };
   }, [supabase]);
@@ -28,7 +28,7 @@ export default function LoginPage() {
       password,
     });
     if (authError) setError(authError.message);
-    else window.location.assign("/");
+    else window.location.assign("/dashboard");
     setBusy(false);
   }
 
