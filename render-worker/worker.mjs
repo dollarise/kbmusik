@@ -119,7 +119,7 @@ async function processJob(job) {
 
 async function processScheduledPublication() {
   const now = new Date().toISOString();
-  const selectFields = "id,user_id,production_job_id,title,description,tags,playlist_id,privacy_status,scheduled_at,attempt_count,upload_session_url,upload_file_size,updated_at";
+  const selectFields = "id,user_id,production_job_id,title,description,tags,playlist_id,privacy_status,scheduled_at,attempt_count,updated_at";
   const { data: dueRows, error: listError } = await supabase.from("youtube_publications")
     .select(selectFields).eq("status", "scheduled").lte("scheduled_at", now)
     .order("scheduled_at", { ascending: true }).limit(1);
@@ -151,7 +151,12 @@ async function processScheduledPublication() {
   candidate = claimed;
 
   let tempDir = "";
+  let hasUploadSession = false;
   try {
+    const { data: savedSession, error: savedSessionError } = await supabase.from("youtube_upload_sessions")
+      .select("session_url,file_size").eq("publication_id", candidate.id).maybeSingle();
+    if (savedSessionError) throw savedSessionError;
+    hasUploadSession = Boolean(savedSession);
     if (!candidate.production_job_id) throw new Error("Jadwal publikasi tidak terhubung dengan hasil render.");
     const { data: job, error: jobError } = await supabase.from("production_jobs")
       .select("output_path,title").eq("id", candidate.production_job_id).eq("user_id", candidate.user_id).maybeSingle();
@@ -182,10 +187,17 @@ async function processScheduledPublication() {
       },
       status: { privacyStatus: candidate.privacy_status || "private" },
     };
-    let uploadUrl = candidate.upload_session_url;
+    let uploadUrl = savedSession?.session_url || null;
     let uploadedVideo = null;
     let start = 0;
-    if (uploadUrl && Number(candidate.upload_file_size) === fileSize) {
+    if (savedSession && Number(savedSession.file_size) !== fileSize) {
+      await supabase.from("youtube_publications").update({
+        status: "needs_review", last_error: "Ukuran file berbeda dari sesi upload tersimpan. Perlu pemeriksaan manual untuk mencegah duplikat.",
+        updated_at: new Date().toISOString(),
+      }).eq("id", candidate.id);
+      return true;
+    }
+    if (uploadUrl) {
       const probe = await fetch(uploadUrl, {
         method: "PUT",
         headers: { Authorization: `Bearer ${tokenPayload.access_token}`, "Content-Length": "0", "Content-Range": `bytes */${fileSize}` },
@@ -222,12 +234,11 @@ async function processScheduledPublication() {
       if (!session.ok) throw new Error("YouTube gagal membuat sesi upload: " + (await session.text()).slice(0, 1200));
       uploadUrl = session.headers.get("Location");
       if (!uploadUrl) throw new Error("YouTube tidak mengembalikan URL upload.");
-      const { error: saveSessionError } = await supabase.from("youtube_publications").update({
-        upload_session_url: uploadUrl, upload_file_size: fileSize, updated_at: new Date().toISOString(),
-      }).eq("id", candidate.id).eq("status", "uploading");
+      const { error: saveSessionError } = await supabase.from("youtube_upload_sessions").upsert({
+        publication_id: candidate.id, session_url: uploadUrl, file_size: fileSize, updated_at: new Date().toISOString(),
+      });
       if (saveSessionError) throw saveSessionError;
-      candidate.upload_session_url = uploadUrl;
-      candidate.upload_file_size = fileSize;
+      hasUploadSession = true;
     }
     const chunkSize = 64 * 1024 * 1024;
     for (; start < fileSize;) {
@@ -267,14 +278,15 @@ async function processScheduledPublication() {
     }
     const { error: finishError } = await supabase.from("youtube_publications").update({
       status: "published", youtube_video_id: videoId, published_at: new Date().toISOString(),
-      upload_session_url: null, upload_file_size: null, updated_at: new Date().toISOString(), last_error: playlistWarning,
+      updated_at: new Date().toISOString(), last_error: playlistWarning,
     }).eq("id", candidate.id);
     if (finishError) throw finishError;
+    await supabase.from("youtube_upload_sessions").delete().eq("publication_id", candidate.id);
     console.log(`Published YouTube video ${videoId} for publication ${candidate.id}`);
   } catch (error) {
     const message = String(error?.message || error).slice(0, 2000);
     await supabase.from("youtube_publications").update({
-      status: candidate.upload_session_url ? "uploading" : "failed",
+      status: hasUploadSession ? "uploading" : "failed",
       last_error: message, updated_at: new Date().toISOString(),
     }).eq("id", candidate.id);
     console.error(`YouTube publication failed for ${candidate.id}:`, message);
