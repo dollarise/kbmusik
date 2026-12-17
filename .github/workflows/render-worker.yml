@@ -27,7 +27,7 @@ jobs:
       - name: Run render worker
         working-directory: render-worker
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_URL: https://ebaicpkefdmkuzdmafib.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           WORKER_ID: github-actions-${{ github.run_id }}
           POLL_INTERVAL_MS: "5000"
