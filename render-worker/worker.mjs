@@ -56,7 +56,7 @@ async function processJob(job) {
       "-map","0:v:0","-map","1:a:0","-t",String(seconds),
       "-vf","scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,format=yuv420p",
       "-c:v","libx264","-preset",process.env.FFMPEG_PRESET || "veryfast","-crf",process.env.FFMPEG_CRF || "25",
-      "-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart","-max_muxing_queue_size","2048",output
+      "-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart","-max_muxing_queue_size","2048","-progress","pipe:1","-nostats",output
     ], (progress) => {
       const match = /out_time_ms=(\d+)/.exec(progress);
       if (!match) return;
