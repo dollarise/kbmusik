@@ -76,8 +76,8 @@ export default function Home() {
     if (kind === "video" && !file.type.startsWith("video/")) {
       setMessage({ type: "error", text: "Pilih file video yang valid." }); return;
     }
-    if (file.size > 10 * 1024 * 1024 * 1024) {
-      setMessage({ type: "error", text: "Ukuran file melebihi batas penyimpanan 10 GB." }); return;
+    if (file.size > 50 * 1024 * 1024 * 1024) {
+      setMessage({ type: "error", text: "Ukuran file melebihi batas penyimpanan 50 GB." }); return;
     }
     setUploading(kind);
     try {
