@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { ArrowLeft, CheckCircle2, CloudUpload, ImagePlus, Loader2, RefreshCw, Trash2, Youtube } from "lucide-react";
+import { ArrowLeft, CheckCircle2, CloudUpload, ImagePlus, Loader2, RefreshCw, Trash2, Youtube, Send } from "lucide-react";
 
 type VideoJob = {
   id: string;
@@ -14,8 +14,8 @@ type VideoJob = {
 };
 
 const BUCKET = "kbmusik-thumbnails";
-const MAX_BYTES = 10 * 1024 * 1024;
-const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const MAX_BYTES = 2 * 1024 * 1024;
+const ACCEPTED_TYPES = ["image/jpeg", "image/png"];
 
 export default function VideoJadiPage() {
   const supabase = useMemo(() => createClient(), []);
@@ -28,7 +28,7 @@ export default function VideoJadiPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState("");\n  const [youtubeVideoId, setYoutubeVideoId] = useState("");\n  const [publishing, setPublishing] = useState(false);
 
   const selectedJob = jobs.find((job) => job.id === selectedId);
 
@@ -98,7 +98,7 @@ export default function VideoJadiPage() {
       return;
     }
     if (nextFile.size > MAX_BYTES) {
-      setError("Ukuran thumbnail maksimal 10 MB.");
+      setError("Ukuran thumbnail YouTube maksimal 2 MB.");
       return;
     }
     setFile(nextFile);
@@ -165,7 +165,7 @@ export default function VideoJadiPage() {
     setSaving(false);
   }
 
-  async function removeThumbnail() {
+  async function sendThumbnailToYouTube() {\n    if (!selectedJob || !savedPath || file || !youtubeVideoId) return;\n    setPublishing(true);\n    setError("");\n    setNotice("");\n    const { data, error: publishError } = await supabase.functions.invoke("youtube-thumbnail", { body: { production_job_id: selectedJob.id } });\n    if (publishError || !data?.success) {\n      setError(data?.error || publishError?.message || "Gagal mengirim thumbnail ke YouTube.");\n    } else {\n      setNotice("Thumbnail berhasil dipasang pada video YouTube.");\n    }\n    setPublishing(false);\n  }\n\n  async function removeThumbnail() {
     if (!userId || !selectedJob || !savedPath) return;
     setSaving(true);
     setError("");
@@ -216,8 +216,8 @@ export default function VideoJadiPage() {
             <div className="thumbnail-preview">
               {previewUrl ? <img src={previewUrl} alt="Pratinjau thumbnail video"/> : <div className="preview-placeholder"><ImagePlus size={30}/><b>Belum ada thumbnail</b><span>Tambahkan gambar 16:9 dengan teks atau identitas visual.</span></div>}
             </div>
-            <div className="file-rules"><span>JPG / PNG / WEBP</span><span>Maksimal 10 MB</span><span>Disimpan privat</span></div>
-            <label className="upload-zone"><CloudUpload size={19}/><span><b>{file ? file.name : savedPath ? "Ganti thumbnail" : "Pilih thumbnail dari komputer"}</b><small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · siap disimpan` : "Klik untuk memilih gambar"}</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => chooseFile(event.target.files?.[0])}/></label>
+            <div className="file-rules"><span>JPG / PNG</span><span>Maksimal 2 MB</span><span>Disimpan privat</span></div>
+            <label className="upload-zone"><CloudUpload size={19}/><span><b>{file ? file.name : savedPath ? "Ganti thumbnail" : "Pilih thumbnail dari komputer"}</b><small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · siap disimpan` : "Klik untuk memilih gambar"}</small></span><input type="file" accept="image/jpeg,image/png" onChange={(event) => chooseFile(event.target.files?.[0])}/></label>
             <div className="thumbnail-actions"><button className="save-button" onClick={() => void saveThumbnail()} disabled={!file || saving}>{saving ? <Loader2 className="spin" size={16}/> : <CheckCircle2 size={16}/>} Simpan thumbnail</button><button className="delete-button" onClick={() => void removeThumbnail()} disabled={!savedPath || saving}><Trash2 size={15}/> Hapus</button></div>
             <div className="youtube-note"><Youtube size={17}/><span><b>Langkah publikasi berikutnya</b><small>Thumbnail ini disimpan untuk video terpilih. Pengiriman ke YouTube dilakukan saat proses “Upload video + thumbnail ke YouTube” diaktifkan dan koneksi channel sudah diverifikasi.</small></span></div>
           </section>
