@@ -194,17 +194,18 @@ async function processScheduledPublication() {
     }
     const videoId = uploadedVideo?.id;
     if (!videoId) throw new Error("YouTube tidak mengembalikan ID video.");
+    let playlistWarning = null;
     if (candidate.playlist_id) {
       const playlistResponse = await fetch("https://www.googleapis.com/youtube/v3/playlistItems?part=snippet", {
         method: "POST",
         headers: { Authorization: `Bearer ${tokenPayload.access_token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ snippet: { playlistId: candidate.playlist_id, resourceId: { kind: "youtube#video", videoId } } }),
       });
-      if (!playlistResponse.ok) throw new Error("Video berhasil diunggah, tetapi gagal dimasukkan ke playlist: " + (await playlistResponse.text()).slice(0, 1000));
+      if (!playlistResponse.ok) playlistWarning = "Video sudah tayang, tetapi gagal dimasukkan ke playlist: " + (await playlistResponse.text()).slice(0, 800);
     }
     const { error: finishError } = await supabase.from("youtube_publications").update({
       status: "published", youtube_video_id: videoId, published_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(), last_error: null,
+      updated_at: new Date().toISOString(), last_error: playlistWarning,
     }).eq("id", candidate.id);
     if (finishError) throw finishError;
     console.log(`Published YouTube video ${videoId} for publication ${candidate.id}`);
