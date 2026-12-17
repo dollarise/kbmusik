@@ -1,0 +1,36 @@
+name: KBMusik Render Worker
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+concurrency:
+  group: kbmusik-render-worker
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: render-worker/package.json
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Install worker dependencies
+        working-directory: render-worker
+        run: npm install --omit=dev
+      - name: Run render worker
+        working-directory: render-worker
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          WORKER_ID: github-actions-${{ github.run_id }}
+          POLL_INTERVAL_MS: "5000"
+          FFMPEG_PRESET: veryfast
+          FFMPEG_CRF: "25"
+        run: node worker.mjs
