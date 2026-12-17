@@ -403,16 +403,16 @@ const idleExitMs = Number(process.env.IDLE_EXIT_MS || 45000);
 let idleSince = Date.now();
 while (true) {
   try {
+    // Prioritize due YouTube publications so a long render cannot delay scheduled uploads.
+    const publicationWorked = await processScheduledPublication();
+    if (publicationWorked) { idleSince = Date.now(); continue; }
+
     const { data: job, error } = await supabase.rpc("kbmusik_claim_next_job", { p_worker_id: workerId });
     if (error) throw error;
     if (job) { idleSince = Date.now(); await processJob(job); }
     else {
-      const publicationWorked = await processScheduledPublication();
-      if (publicationWorked) idleSince = Date.now();
-      else {
-        if (Date.now() - idleSince >= idleExitMs) { console.log("No queued render or publication jobs; worker exiting."); break; }
-        await sleep(Number(process.env.POLL_INTERVAL_MS || 5000));
-      }
+      if (Date.now() - idleSince >= idleExitMs) { console.log("No queued render or publication jobs; worker exiting."); break; }
+      await sleep(Number(process.env.POLL_INTERVAL_MS || 5000));
     }
   } catch (error) {
     console.error("Worker loop error:", error);
