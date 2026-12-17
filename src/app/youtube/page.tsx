@@ -22,6 +22,7 @@ export default function YouTubePage() {
   const [notice, setNotice] = useState("");
   const [publications, setPublications] = useState<Array<{id:string;title:string;status:string;scheduled_at:string|null;published_at:string|null;youtube_video_id:string|null;last_error:string|null}>>([]);
   const [loadingPublications, setLoadingPublications] = useState(false);
+  const [updatingPublication, setUpdatingPublication] = useState("");
 
   const loadPublications = useCallback(async () => {
     setLoadingPublications(true);
@@ -62,6 +63,32 @@ export default function YouTubePage() {
     if (status === "error") setError("Koneksi Google belum berhasil: " + (params.get("reason") || "unknown_error"));
     if (status) window.history.replaceState({}, "", "/youtube");
   }, [loadConnection, loadPublications]);
+
+  async function cancelPublication(id: string) {
+    setUpdatingPublication(id);
+    setError("");
+    const { error: updateError } = await supabase.from("youtube_publications")
+      .update({ status: "cancelled", updated_at: new Date().toISOString() })
+      .eq("id", id).eq("status", "scheduled");
+    if (updateError) setError("Jadwal gagal dibatalkan: " + updateError.message);
+    else { setNotice("Jadwal publikasi dibatalkan."); await loadPublications(); }
+    setUpdatingPublication("");
+  }
+
+  async function retryPublication(item: typeof publications[number]) {
+    if (item.youtube_video_id) {
+      setError("Video sudah memiliki ID YouTube. Pengiriman ulang diblokir agar tidak membuat video duplikat.");
+      return;
+    }
+    setUpdatingPublication(item.id);
+    setError("");
+    const { error: updateError } = await supabase.from("youtube_publications")
+      .update({ status: "scheduled", scheduled_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() })
+      .eq("id", item.id).eq("status", "failed").is("youtube_video_id", null);
+    if (updateError) setError("Publikasi gagal dimasukkan ulang: " + updateError.message);
+    else { setNotice("Publikasi dimasukkan kembali ke antrean."); await loadPublications(); }
+    setUpdatingPublication("");
+  }
 
   async function connect() {
     setConnecting(true);
@@ -120,6 +147,8 @@ export default function YouTubePage() {
             {item.published_at && <small>Tayang: {new Date(item.published_at).toLocaleString("id-ID")}</small>}
             {item.youtube_video_id && <a href={"https://www.youtube.com/watch?v=" + item.youtube_video_id} target="_blank" rel="noreferrer">Buka video YouTube ↗</a>}
             {item.last_error && <small className="publication-error">{item.last_error}</small>}
+            {item.status === "scheduled" && <button className="refresh-button" onClick={() => void cancelPublication(item.id)} disabled={updatingPublication === item.id}>{updatingPublication === item.id ? <Loader2 className="spin" size={14}/> : null} Batalkan jadwal</button>}
+            {item.status === "failed" && !item.youtube_video_id && <button className="refresh-button" onClick={() => void retryPublication(item)} disabled={updatingPublication === item.id}>{updatingPublication === item.id ? <Loader2 className="spin" size={14}/> : <RefreshCw size={14}/>} Coba lagi sekarang</button>}
           </div>)}
         </div>}
       </section>
