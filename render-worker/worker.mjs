@@ -113,6 +113,105 @@ async function processJob(job) {
   }
 }
 
+async function processScheduledPublication() {
+  const now = new Date().toISOString();
+  const { data: candidates, error: listError } = await supabase.from("youtube_publications")
+    .select("id,user_id,production_job_id,title,description,tags,privacy_status,scheduled_at")
+    .eq("status", "scheduled").lte("scheduled_at", now).order("scheduled_at", { ascending: true }).limit(1);
+  if (listError) throw listError;
+  const candidate = candidates?.[0];
+  if (!candidate) return false;
+
+  const { data: claimed, error: claimError } = await supabase.from("youtube_publications")
+    .update({ status: "uploading", attempt_count: Number(candidate.attempt_count || 0) + 1, updated_at: new Date().toISOString(), last_error: null })
+    .eq("id", candidate.id).eq("status", "scheduled").select("id").maybeSingle();
+  if (claimError) throw claimError;
+  if (!claimed) return true;
+
+  let tempDir = "";
+  try {
+    if (!candidate.production_job_id) throw new Error("Jadwal publikasi tidak terhubung dengan hasil render.");
+    const { data: job, error: jobError } = await supabase.from("production_jobs")
+      .select("output_path,title").eq("id", candidate.production_job_id).eq("user_id", candidate.user_id).maybeSingle();
+    if (jobError || !job?.output_path) throw new Error("File hasil render tidak ditemukan di Google Drive.");
+
+    const tokenResponse = await fetch(`${url}/functions/v1/youtube-oauth`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, apikey: key, "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "worker_access_token", user_id: candidate.user_id }),
+    });
+    const tokenPayload = await tokenResponse.json();
+    if (!tokenResponse.ok || !tokenPayload.access_token) throw new Error(tokenPayload.error || "Gagal memperoleh akses YouTube.");
+
+    tempDir = await mkdtemp(path.join(tmpdir(), "kbmusik-publish-"));
+    const videoPath = path.join(tempDir, "video.mp4");
+    const driveResponse = await driveRequest({ action: "download", user_id: candidate.user_id, file_id: job.output_path });
+    if (!driveResponse.body) throw new Error("Google Drive mengembalikan file kosong.");
+    await pipeline(Readable.fromWeb(driveResponse.body), createWriteStream(videoPath));
+    const fileSize = (await stat(videoPath)).size;
+    if (!fileSize) throw new Error("File video kosong.");
+
+    const metadata = {
+      snippet: {
+        title: String(candidate.title || job.title || "KBMusik").slice(0, 100),
+        description: String(candidate.description || "").slice(0, 5000),
+        tags: Array.isArray(candidate.tags) ? candidate.tags.slice(0, 500) : [],
+        categoryId: "10",
+      },
+      status: { privacyStatus: candidate.privacy_status || "private" },
+    };
+    const session = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenPayload.access_token}`,
+        "Content-Type": "application/json; charset=UTF-8",
+        "X-Upload-Content-Type": "video/mp4",
+        "X-Upload-Content-Length": String(fileSize),
+      },
+      body: JSON.stringify(metadata),
+    });
+    if (!session.ok) throw new Error("YouTube gagal membuat sesi upload: " + (await session.text()).slice(0, 1200));
+    const uploadUrl = session.headers.get("Location");
+    if (!uploadUrl) throw new Error("YouTube tidak mengembalikan URL upload.");
+    const chunkSize = 64 * 1024 * 1024;
+    let uploadedVideo = null;
+    for (let start = 0; start < fileSize; start += chunkSize) {
+      const end = Math.min(start + chunkSize, fileSize);
+      const response = await fetch(uploadUrl, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${tokenPayload.access_token}`,
+          "Content-Type": "video/mp4",
+          "Content-Length": String(end - start),
+          "Content-Range": `bytes ${start}-${end - 1}/${fileSize}`,
+        },
+        body: createReadStream(videoPath, { start, end: end - 1 }),
+        duplex: "half",
+      });
+      if (response.status === 308) continue;
+      if (!response.ok) throw new Error("Upload ke YouTube gagal: " + (await response.text()).slice(0, 1200));
+      uploadedVideo = await response.json();
+    }
+    const videoId = uploadedVideo?.id;
+    if (!videoId) throw new Error("YouTube tidak mengembalikan ID video.");
+    const { error: finishError } = await supabase.from("youtube_publications").update({
+      status: "published", youtube_video_id: videoId, published_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(), last_error: null,
+    }).eq("id", candidate.id);
+    if (finishError) throw finishError;
+    console.log(`Published YouTube video ${videoId} for publication ${candidate.id}`);
+  } catch (error) {
+    const message = String(error?.message || error).slice(0, 2000);
+    await supabase.from("youtube_publications").update({
+      status: "failed", last_error: message, updated_at: new Date().toISOString(),
+    }).eq("id", candidate.id);
+    console.error(`YouTube publication failed for ${candidate.id}:`, message);
+  } finally {
+    if (tempDir) await rm(tempDir, { recursive: true, force: true });
+  }
+  return true;
+}
+
 console.log(`KBMusik render worker online: ${workerId}`);
 const idleExitMs = Number(process.env.IDLE_EXIT_MS || 45000);
 let idleSince = Date.now();
@@ -122,8 +221,12 @@ while (true) {
     if (error) throw error;
     if (job) { idleSince = Date.now(); await processJob(job); }
     else {
-      if (Date.now() - idleSince >= idleExitMs) { console.log("No queued render jobs; worker exiting."); break; }
-      await sleep(Number(process.env.POLL_INTERVAL_MS || 5000));
+      const publicationWorked = await processScheduledPublication();
+      if (publicationWorked) idleSince = Date.now();
+      else {
+        if (Date.now() - idleSince >= idleExitMs) { console.log("No queued render or publication jobs; worker exiting."); break; }
+        await sleep(Number(process.env.POLL_INTERVAL_MS || 5000));
+      }
     }
   } catch (error) {
     console.error("Worker loop error:", error);
