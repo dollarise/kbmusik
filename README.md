@@ -41,11 +41,18 @@ Set these in Supabase Dashboard → Edge Functions → Secrets. Never commit the
 
 The Google OAuth consent screen must include the YouTube scopes used by the function, and the redirect URI must match exactly.
 
-## Not yet implemented
+## Implemented workflows
 
-- Background render worker and production-job creation flow.
-- Full YouTube video upload, playlist selection, scheduling, and publication retry workflow.
-- End-to-end OAuth and thumbnail test with the user's Google OAuth credentials.
+- Background FFmpeg render worker with atomic queue claiming, progress reporting, and stale-job recovery.
+- Rendered MP4 and source media stored in the dedicated Google Drive YouTube folder.
+- YouTube resumable upload, playlist selection, scheduling, publication history, cancellation, and safe retry.
+- Interrupted YouTube uploads resume from a private service-role-only session table; expired sessions move to manual review rather than starting a potentially duplicate upload.
+- Playlist insertion checks for an existing entry before adding a video again.
+- Separate Google Drive and YouTube OAuth connections and encrypted refresh tokens.
+
+## Remaining verification
+
+- A real end-to-end render and YouTube upload has not been run against the user's channel. The code and database paths have been implemented, but live media processing remains untested.
 
 No credentials, code, or infrastructure are shared with other projects. Secrets belong in deployment environment variables, never in Git.
 
