@@ -338,7 +338,7 @@ export default function VideoJadiPage() {
               {loadingPublications ? <p>Memuat riwayat publikasi...</p> : publicationRows.length === 0 ? <p>Belum ada jadwal publikasi untuk video ini.</p> : publicationRows.map((item) => (
                 <div className="publication-history-row" key={item.id}>
                   <div><b>{item.title}</b><small>{item.scheduled_at ? "Jadwal: " + new Date(item.scheduled_at).toLocaleString("id-ID") : "Waktu jadwal tidak tersedia"}</small></div>
-                  <span className={"publication-status " + item.status}>{item.status === "scheduled" ? "Terjadwal" : item.status === "uploading" ? "Sedang upload" : item.status === "published" ? "Berhasil" : item.status === "failed" ? "Gagal" : item.status}</span>
+                  <span className={"publication-status " + item.status}>{item.status === "scheduled" ? "Terjadwal" : item.status === "uploading" ? "Sedang upload" : item.status === "published" ? "Berhasil" : item.status === "failed" ? "Gagal" : item.status === "needs_review" ? "Perlu pemeriksaan manual" : item.status === "cancelled" ? "Dibatalkan" : item.status}</span>
                   {item.youtube_video_id && <a href={"https://www.youtube.com/watch?v=" + item.youtube_video_id} target="_blank" rel="noreferrer">Buka video ↗</a>}
                   {item.published_at && <small>Tayang: {new Date(item.published_at).toLocaleString("id-ID")}</small>}
                   {item.last_error && <small className="publication-error">{item.last_error}</small>}
