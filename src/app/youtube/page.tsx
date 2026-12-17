@@ -154,6 +154,7 @@ export default function YouTubePage() {
             <small>{item.scheduled_at ? "Jadwal: " + new Date(item.scheduled_at).toLocaleString("id-ID") : "Jadwal tidak tersedia"}</small>
             {item.published_at && <small>Tayang: {new Date(item.published_at).toLocaleString("id-ID")}</small>}
             {item.youtube_video_id && <a href={"https://www.youtube.com/watch?v=" + item.youtube_video_id} target="_blank" rel="noreferrer">Buka video YouTube ↗</a>}
+            {item.status === "needs_review" && <small className="publication-error">Jangan tekan coba lagi atau buat jadwal baru dulu. Periksa YouTube Studio untuk memastikan apakah video sudah masuk. Jika sudah tayang, cocokkan judul dan waktu publikasinya sebelum mengambil tindakan.</small>}
             {item.last_error && <small className="publication-error">{item.last_error}</small>}
             {item.status === "scheduled" && <button className="refresh-button" onClick={() => void cancelPublication(item.id)} disabled={updatingPublication === item.id}>{updatingPublication === item.id ? <Loader2 className="spin" size={14}/> : null} Batalkan jadwal</button>}
             {item.status === "failed" && !item.youtube_video_id && <button className="refresh-button" onClick={() => void retryPublication(item)} disabled={updatingPublication === item.id}>{updatingPublication === item.id ? <Loader2 className="spin" size={14}/> : <RefreshCw size={14}/>} Coba lagi sekarang</button>}
