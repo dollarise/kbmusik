@@ -1,6 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { Readable } from "node:stream";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -30,10 +33,20 @@ async function runFfmpeg(args, onProgress) {
   });
 }
 
-async function downloadAsset(bucket, objectPath, destination) {
-  const { data, error } = await supabase.storage.from(bucket).download(objectPath);
-  if (error) throw error;
-  await writeFile(destination, Buffer.from(await data.arrayBuffer()));
+async function driveRequest(body) {
+  const response = await fetch(`${url}/functions/v1/drive-storage`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, apikey: key, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error((await response.text()).slice(0, 1500));
+  return response;
+}
+
+async function downloadAsset(userId, fileId, destination) {
+  const response = await driveRequest({ action: "download", user_id: userId, file_id: fileId });
+  if (!response.body) throw new Error("Google Drive returned an empty file stream.");
+  await pipeline(Readable.fromWeb(response.body), createWriteStream(destination));
 }
 
 async function updateJob(id, values) {
@@ -48,8 +61,8 @@ async function processJob(job) {
   const output = path.join(dir, "final.mp4");
   const seconds = Number(job.duration_hours) * 3600;
   try {
-    await downloadAsset("kbmusik-assets", job.video_storage_path, video);
-    await downloadAsset("kbmusik-assets", job.music_storage_path, audio);
+    await downloadAsset(job.user_id, job.video_storage_path, video);
+    await downloadAsset(job.user_id, job.music_storage_path, audio);
     await updateJob(job.id, { progress: 3 });
     await runFfmpeg([
       "-hide_banner","-y","-stream_loop","-1","-i",video,"-stream_loop","-1","-i",audio,
@@ -63,12 +76,28 @@ async function processJob(job) {
       const pct = Math.min(95, Math.max(3, Math.floor((Number(match[1]) / 1000000 / seconds) * 92) + 3));
       void updateJob(job.id, { progress: pct }).catch((error) => console.error("Progress update failed:", error.message));
     });
-    const bytes = await readFile(output);
-    const outputPath = `${job.user_id}/${job.id}.mp4`;
-    const { error: uploadError } = await supabase.storage.from("kbmusik-renders").upload(outputPath, bytes, { contentType: "video/mp4", upsert: true });
-    if (uploadError) throw uploadError;
+    const outputSize = (await stat(output)).size;
+    const sessionResponse = await driveRequest({
+      action: "create_output_upload", user_id: job.user_id,
+      name: `${job.title || "KBMusik"}-${job.id}.mp4`, size: outputSize,
+    });
+    const { upload_url: uploadUrl } = await sessionResponse.json();
+    const uploadResponse = await fetch(uploadUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "video/mp4",
+        "Content-Length": String(outputSize),
+        "Content-Range": `bytes 0-${outputSize - 1}/${outputSize}`,
+      },
+      body: createReadStream(output),
+      duplex: "half",
+    });
+    if (!uploadResponse.ok) throw new Error("Google Drive output upload failed: " + (await uploadResponse.text()).slice(0, 1500));
+    const uploaded = await uploadResponse.json();
+    const outputPath = uploaded.id;
+    if (!outputPath) throw new Error("Google Drive did not return the rendered file ID.");
     await updateJob(job.id, { status: "completed", progress: 100, output_path: outputPath, finished_at: new Date().toISOString(), error_message: null });
-    console.log(`Completed ${job.id}: ${outputPath}`);
+    console.log(`Completed ${job.id}; Google Drive file ${outputPath}`);
   } catch (error) {
     console.error(`Render failed for ${job.id}:`, error);
     await updateJob(job.id, { status: "failed", error_message: String(error?.message || error).slice(0, 2000), finished_at: new Date().toISOString() }).catch((e) => console.error("Could not mark failed:", e.message));
