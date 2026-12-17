@@ -97,9 +97,13 @@ async function processJob(job) {
         body: createReadStream(output, { start, end: end - 1 }),
         duplex: "half",
       });
-      if (uploadResponse.status === 308 && end < outputSize) continue;
+      if (uploadResponse.status === 308 && end < outputSize) {
+        await updateJob(job.id, { progress: Math.min(99, 96 + Math.floor((end / outputSize) * 3)) });
+        continue;
+      }
       if (!uploadResponse.ok) throw new Error("Google Drive output upload failed: " + (await uploadResponse.text()).slice(0, 1500));
       uploaded = await uploadResponse.json();
+      await updateJob(job.id, { progress: 99 });
     }
     const outputPath = uploaded?.id;
     if (!outputPath) throw new Error("Google Drive did not return the rendered file ID.");
@@ -280,6 +284,18 @@ async function processScheduledPublication() {
   return true;
 }
 
+async function recoverStaleRenderJobs() {
+  const staleBefore = new Date(Date.now() - 90 * 60 * 1000).toISOString();
+  const { data, error } = await supabase.from("production_jobs")
+    .update({ status: "queued", progress: 0, worker_id: null,
+      error_message: "Worker terhenti sebelum render selesai. Pekerjaan dikembalikan ke antrean.",
+      updated_at: new Date().toISOString() })
+    .eq("status", "processing").lt("updated_at", staleBefore).select("id");
+  if (error) throw error;
+  if (data?.length) console.log("Recovered " + data.length + " stale render job(s).");
+}
+
+await recoverStaleRenderJobs();
 console.log(`KBMusik render worker online: ${workerId}`);
 const idleExitMs = Number(process.env.IDLE_EXIT_MS || 45000);
 let idleSince = Date.now();
