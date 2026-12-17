@@ -91,7 +91,7 @@ export default function Home() {
       if (!uploadSession?.upload_url) throw new Error(uploadSession?.error || "Google Drive gagal menyiapkan upload.");
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) throw new Error("Sesi login berakhir. Muat ulang Studio.");
-      const chunkSize = 8 * 1024 * 1024;
+      const chunkSize = 4 * 1024 * 1024;
       let driveFileId = "";
       for (let start = 0; start < file.size; start += chunkSize) {
         const end = Math.min(start + chunkSize, file.size);
