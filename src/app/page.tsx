@@ -85,14 +85,14 @@ export default function Home() {
       if (!user) throw new Error("Sesi pengguna tidak ditemukan. Muat ulang Studio.");
       const safeName = file.name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || (kind === "audio" ? "audio" : "video");
       const path = user.id + "/" + crypto.randomUUID() + "-" + safeName;
-      const { error: storageError } = await supabase.storage.from("kbmusik-assets").upload(path, file, { contentType: file.type || undefined, upsert: false });
+      const { error: storageError } = await supabase.storage.from("KBMusik-assets").upload(path, file, { contentType: file.type || undefined, upsert: false });
       if (storageError) throw storageError;
       const { data, error: dbError } = await supabase.from("media_assets").insert({
         user_id: user.id, asset_type: kind, name: file.name, storage_path: path,
         mime_type: file.type || null, size_bytes: file.size, metadata: {},
       }).select("id,name,size_bytes").single();
       if (dbError) {
-        await supabase.storage.from("kbmusik-assets").remove([path]);
+        await supabase.storage.from("KBMusik-assets").remove([path]);
         throw dbError;
       }
       if (kind === "audio") setMusic(data);
@@ -139,7 +139,7 @@ export default function Home() {
   return (
     <main className="shell">
       <aside className="sidebar">
-        <div className="brand"><span className="brand-mark"><AudioWaveform size={21}/></span><span>kbmusik<small>INSTRUMEN</small></span></div>
+        <div className="brand"><span className="brand-mark"><AudioWaveform size={21}/></span><span>KBMusik<small>INSTRUMEN</small></span></div>
         <div className="workspace-label">WORKSPACE</div>
         <nav>{nav.filter(({label}) => label !== "Login" || !signedIn).map(({label, icon: Icon, active}) => <a className={active ? "nav-item active" : "nav-item"} href={label === "Video Jadi" ? "/video-jadi" : label === "Publikasi YouTube" ? "/youtube" : label === "Login" ? "/login" : "#"} key={label}><Icon size={18}/>{label}</a>)}</nav>
         <div className="sidebar-bottom"><div className="status-dot"/> Sistem siap digunakan <span className="version">v0.2</span></div>
@@ -162,7 +162,7 @@ export default function Home() {
           </section>
           <div className="section-heading lower"><div><h3>Ringkasan workspace</h3><p>Jumlah antrean berdasarkan data produksi akun ini.</p></div></div>
           <div className="stats-grid"><div className="stat-card"><span className="stat-icon"><Clock3 size={18}/></span><span>Dalam antrean</span><strong>{stats.queued}</strong></div><div className="stat-card"><span className="stat-icon"><Gauge size={18}/></span><span>Sedang dirender</span><strong>{stats.processing}</strong></div><div className="stat-card"><span className="stat-icon"><FolderOpen size={18}/></span><span>Video selesai</span><strong>{stats.completed}</strong></div><div className="stat-card"><span className="stat-icon"><CloudUpload size={18}/></span><span>Siap dipublikasikan</span><strong>{stats.ready}</strong></div></div>
-          <footer>kbmusik <span>•</span> Independent Ambient Production Workspace</footer>
+          <footer>KBMusik <span>•</span> Independent Ambient Production Workspace</footer>
         </div>
       </section>
     </main>
