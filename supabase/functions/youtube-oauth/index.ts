@@ -43,6 +43,20 @@ async function hashState(state: string) {
   return hex(new Uint8Array(digest));
 }
 
+function fromBase64(value: string) {
+  const binary = atob(value);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+async function decryptToken(value: string) {
+  if (!/^[0-9a-fA-F]{64}$/.test(TOKEN_ENCRYPTION_KEY)) throw new Error("TOKEN_ENCRYPTION_KEY belum dikonfigurasi.");
+  const [version, ivEncoded, cipherEncoded] = value.split(".");
+  if (version !== "v1" || !ivEncoded || !cipherEncoded) throw new Error("Format token YouTube tersimpan tidak valid.");
+  const keyBytes = new Uint8Array(TOKEN_ENCRYPTION_KEY.match(/.{2}/g)!.map((part) => parseInt(part, 16)));
+  const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["decrypt"]);
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64(ivEncoded) }, key, fromBase64(cipherEncoded));
+  return new TextDecoder().decode(plain);
+}
+
 async function encryptToken(token: string) {
   if (!/^[0-9a-fA-F]{64}$/.test(TOKEN_ENCRYPTION_KEY)) {
     throw new Error("TOKEN_ENCRYPTION_KEY harus 64 karakter hex (32 byte).");
@@ -146,6 +160,29 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   const authHeader = req.headers.get("Authorization") || "";
+  if (authHeader === "Bearer " + SERVICE_ROLE_KEY) {
+    try {
+      const body = await req.json();
+      if (body.action !== "worker_access_token" || !body.user_id) return json({ error: "Aksi worker tidak dikenal." }, 400);
+      const { data: connection, error: connectionError } = await admin.from("youtube_connections")
+        .select("encrypted_refresh_token,scopes").eq("user_id", String(body.user_id)).maybeSingle();
+      if (connectionError || !connection?.encrypted_refresh_token) return json({ error: "Akun YouTube belum terhubung." }, 404);
+      if (!Array.isArray(connection.scopes) || !connection.scopes.includes("https://www.googleapis.com/auth/youtube.upload")) {
+        return json({ error: "Izin upload YouTube belum diberikan. Hubungkan ulang YouTube di Pengaturan." }, 403);
+      }
+      const refreshToken = await decryptToken(connection.encrypted_refresh_token);
+      const refreshed = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" }),
+      });
+      const tokens = await refreshed.json();
+      if (!refreshed.ok || !tokens.access_token) return json({ error: "Token YouTube gagal diperbarui." }, 502);
+      return json({ access_token: tokens.access_token });
+    } catch (error) {
+      console.error("YouTube worker token error", error);
+      return json({ error: error instanceof Error ? error.message : "youtube_worker_token_failed" }, 500);
+    }
+  }
   if (!authHeader.startsWith("Bearer ")) return json({ error: "Login diperlukan." }, 401);
   const userClient = createClient(SUPABASE_URL, ANON_KEY, {
     global: { headers: { Authorization: authHeader } },
