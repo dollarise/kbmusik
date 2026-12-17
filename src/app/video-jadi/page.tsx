@@ -265,6 +265,22 @@ export default function VideoJadiPage() {
       setSavingPublication(false);
       return;
     }
+    const normalizedTitle = publishTitle.trim().replace(/\\s+/g, " ").toLocaleLowerCase();
+    const { data: existingTitles, error: titleCheckError } = await supabase.from("youtube_publications")
+      .select("id,title,status").eq("user_id", userId).neq("status", "cancelled");
+    if (titleCheckError) {
+      setError("Riwayat judul YouTube gagal diperiksa: " + titleCheckError.message);
+      setSavingPublication(false);
+      return;
+    }
+    const duplicateTitle = (existingTitles ?? []).find((item) =>
+      String(item.title || "").trim().replace(/\\s+/g, " ").toLocaleLowerCase() === normalizedTitle
+    );
+    if (duplicateTitle) {
+      setError("Judul ini sudah pernah dipakai atau masih terjadwal. Gunakan judul yang benar-benar baru.");
+      setSavingPublication(false);
+      return;
+    }
     const tags = publishTags.split(",").map((tag) => tag.trim()).filter(Boolean).slice(0, 500);
     const { error: insertError } = await supabase.from("youtube_publications").insert({
       user_id: userId, production_job_id: selectedJob.id,
