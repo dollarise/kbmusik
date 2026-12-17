@@ -82,19 +82,26 @@ async function processJob(job) {
       name: `${job.title || "KBMusik"}-${job.id}.mp4`, size: outputSize,
     });
     const { upload_url: uploadUrl } = await sessionResponse.json();
-    const uploadResponse = await fetch(uploadUrl, {
-      method: "PUT",
-      headers: {
-        "Content-Type": "video/mp4",
-        "Content-Length": String(outputSize),
-        "Content-Range": `bytes 0-${outputSize - 1}/${outputSize}`,
-      },
-      body: createReadStream(output),
-      duplex: "half",
-    });
-    if (!uploadResponse.ok) throw new Error("Google Drive output upload failed: " + (await uploadResponse.text()).slice(0, 1500));
-    const uploaded = await uploadResponse.json();
-    const outputPath = uploaded.id;
+    const uploadChunkSize = 64 * 1024 * 1024;
+    let uploaded = null;
+    for (let start = 0; start < outputSize; start += uploadChunkSize) {
+      const end = Math.min(start + uploadChunkSize, outputSize);
+      const chunkSize = end - start;
+      const uploadResponse = await fetch(uploadUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "video/mp4",
+          "Content-Length": String(chunkSize),
+          "Content-Range": `bytes ${start}-${end - 1}/${outputSize}`,
+        },
+        body: createReadStream(output, { start, end: end - 1 }),
+        duplex: "half",
+      });
+      if (uploadResponse.status === 308 && end < outputSize) continue;
+      if (!uploadResponse.ok) throw new Error("Google Drive output upload failed: " + (await uploadResponse.text()).slice(0, 1500));
+      uploaded = await uploadResponse.json();
+    }
+    const outputPath = uploaded?.id;
     if (!outputPath) throw new Error("Google Drive did not return the rendered file ID.");
     await updateJob(job.id, { status: "completed", progress: 100, output_path: outputPath, finished_at: new Date().toISOString(), error_message: null });
     console.log(`Completed ${job.id}; Google Drive file ${outputPath}`);
