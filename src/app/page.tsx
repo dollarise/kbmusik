@@ -83,18 +83,37 @@ export default function Home() {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("Sesi pengguna tidak ditemukan. Muat ulang Studio.");
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error("Sesi Google Drive tidak tersedia. Masuk ulang ke Studio.");
       const safeName = file.name.normalize("NFKD").replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || (kind === "audio" ? "audio" : "video");
-      const path = user.id + "/" + crypto.randomUUID() + "-" + safeName;
-      const { error: storageError } = await supabase.storage.from("kbmusik-assets").upload(path, file, { contentType: file.type || undefined, upsert: false });
-      if (storageError) throw storageError;
-      const { data, error: dbError } = await supabase.from("media_assets").insert({
-        user_id: user.id, asset_type: kind, name: file.name, storage_path: path,
-        mime_type: file.type || null, size_bytes: file.size, metadata: {},
-      }).select("id,name,size_bytes").single();
-      if (dbError) {
-        await supabase.storage.from("kbmusik-assets").remove([path]);
-        throw dbError;
+      const { data: uploadSession, error: sessionError } = await supabase.functions.invoke("drive-storage", {
+        body: { action: "create_upload", name: safeName, mime_type: file.type || "application/octet-stream", size: file.size },
+      });
+      if (sessionError) throw sessionError;
+      if (!uploadSession?.upload_url) throw new Error(uploadSession?.error || "Google Drive gagal menyiapkan upload.");
+      const chunkSize = 8 * 1024 * 1024;
+      let driveFileId = "";
+      for (let start = 0; start < file.size; start += chunkSize) {
+        const end = Math.min(start + chunkSize, file.size);
+        const chunk = file.slice(start, end);
+        const response = await fetch(uploadSession.upload_url, {
+          method: "PUT",
+          headers: { "Content-Range": `bytes ${start}-${end - 1}/${file.size}` },
+          body: chunk,
+        });
+        if (response.status === 308) continue;
+        if (!response.ok) throw new Error("Upload Google Drive gagal: " + (await response.text()).slice(0, 500));
+        const uploaded = await response.json();
+        driveFileId = uploaded.id || "";
       }
+      if (!driveFileId) throw new Error("Google Drive belum mengonfirmasi file selesai diunggah.");
+      const { data, error: dbError } = await supabase.from("media_assets").insert({
+        user_id: user.id, asset_type: kind, name: file.name, storage_path: driveFileId,
+        mime_type: file.type || null, size_bytes: file.size,
+        metadata: { provider: "google_drive", drive_file_id: driveFileId },
+      }).select("id,name,size_bytes").single();
+      if (dbError) throw dbError;
       if (kind === "audio") setMusic(data);
       else setBackground(data);
       setMessage({ type: "success", text: (kind === "audio" ? "Musik" : "Video latar") + " berhasil diunggah." });
