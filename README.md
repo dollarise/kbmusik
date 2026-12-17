@@ -27,7 +27,7 @@ Independent ambient music and long-form video production workspace.
 - Private `kbmusik-thumbnails` bucket (JPEG/PNG, maximum 2 MB).
 - YouTube OAuth start/callback function with one-time expiring state.
 - YouTube channel connection screen.
-- `youtube-thumbnail` function to update the thumbnail of a video that already has a YouTube video ID.
+- `youtube-thumbnail` function to update the thumbnail of a video that already has a YouTube video ID.\n- Thumbnail files are limited to JPEG/PNG at 2 MB, matching the YouTube upload endpoint.
 
 ## Required deployment secrets
 
