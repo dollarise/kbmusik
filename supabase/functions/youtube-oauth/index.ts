@@ -171,7 +171,7 @@ Deno.serve(async (req: Request) => {
       if (!Array.isArray(connection.scopes) || !connection.scopes.includes("https://www.googleapis.com/auth/youtube.upload")) {
         return json({ error: "Izin upload YouTube belum diberikan. Hubungkan ulang YouTube di Pengaturan." }, 403);
       }
-      if (!connection.scopes.includes("https://www.googleapis.com/auth/youtube.force-ssl")) {
+      if (body.include_playlist && !connection.scopes.includes("https://www.googleapis.com/auth/youtube.force-ssl")) {
         return json({ error: "Izin pengelolaan playlist belum diberikan. Hubungkan ulang YouTube di Pengaturan." }, 403);
       }
       const refreshToken = await decryptToken(connection.encrypted_refresh_token);
