@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useMemo, useState } from "react";
-import { AudioWaveform, Loader2, LockKeyhole, Mail } from "lucide-react";
+import { AudioWaveform, Loader2, LockKeyhole } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
@@ -33,6 +33,5 @@ export default function LoginPage() {
       {error && <div className="feedback error">{error}</div>}
       <button className="login-submit" type="submit" disabled={busy}>{busy ? <Loader2 className="spin" size={16}/> : <LockKeyhole size={16}/>} Masuk</button>
     </form>
-    <a className="login-back" href="/">Kembali ke Studio</a>
   </section></main>;
 }
