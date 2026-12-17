@@ -131,15 +131,31 @@ export default function VideoJadiPage() {
       setSaving(false);
       return;
     }
-    await supabase.from("media_assets").upsert({
+    const { error: cleanupError } = await supabase.from("media_assets")
+      .delete().eq("user_id", userId).eq("storage_path", path);
+    if (cleanupError) {
+      setError(cleanupError.message);
+      setSaving(false);
+      return;
+    }
+    const { error: assetError } = await supabase.from("media_assets").insert({
       user_id: userId,
       asset_type: "thumbnail",
-      name: `${selectedJob.title} thumbnail`,
+      name: selectedJob.title + " thumbnail",
       storage_path: path,
       mime_type: file.type,
       size_bytes: file.size,
       metadata: { production_job_id: selectedJob.id, source: "video-jadi" },
-    }, { onConflict: "user_id,storage_path" });
+    });
+    if (assetError) {
+      setError("Thumbnail tersimpan, tetapi metadata belum tercatat: " + assetError.message);
+      setSaving(false);
+      return;
+    }
+    if (selectedJob.thumbnail_path && selectedJob.thumbnail_path !== path) {
+      await supabase.storage.from(BUCKET).remove([selectedJob.thumbnail_path]);
+      await supabase.from("media_assets").delete().eq("user_id", userId).eq("storage_path", selectedJob.thumbnail_path);
+    }
     const { data: signed } = await supabase.storage.from(BUCKET).createSignedUrl(path, 3600);
     setPreviewUrl(signed?.signedUrl ?? "");
     setSavedPath(path);
