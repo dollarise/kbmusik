@@ -9,6 +9,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
   const [email, setEmail] = useState("");
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
@@ -20,12 +21,16 @@ export default function DashboardPage() {
         return;
       }
       setEmail(data.session.user.email ?? "");
+      setIsSuperAdmin(data.session.user.email?.toLowerCase() === "edi@kbmusik.com" && Boolean(data.session.user.email_confirmed_at));
       setChecking(false);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!active) return;
       if (!session) router.replace("/login");
-      else setEmail(session.user.email ?? "");
+      else {
+        setEmail(session.user.email ?? "");
+        setIsSuperAdmin(session.user.email?.toLowerCase() === "edi@kbmusik.com" && Boolean(session.user.email_confirmed_at));
+      }
     });
     return () => {
       active = false;
@@ -53,7 +58,7 @@ export default function DashboardPage() {
           <span className="eyebrow">PRIVATE WORKSPACE</span>
           <h1>Dashboard</h1>
           <p>Selamat datang, {email}. Pilih bagian workspace yang ingin Mas buka.</p>
-          <span className="dashboard-role"><ShieldCheck size={13}/> Workspace Admin</span>
+          <span className="dashboard-role"><ShieldCheck size={13}/> {isSuperAdmin ? "Super Admin · Email terverifikasi" : "Akun Workspace"}</span>
         </div>
         <h2>Workspace KBMusik</h2>
         <div className="dashboard-menu">
