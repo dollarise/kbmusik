@@ -174,7 +174,16 @@ async function processScheduledPublication() {
     const videoPath = path.join(tempDir, "video.mp4");
     const driveResponse = await driveRequest({ action: "download", user_id: candidate.user_id, file_id: job.output_path });
     if (!driveResponse.body) throw new Error("Google Drive mengembalikan file kosong.");
-    await pipeline(Readable.fromWeb(driveResponse.body), createWriteStream(videoPath));
+    const publicationHeartbeat = setInterval(() => {
+      void supabase.from("youtube_publications").update({ updated_at: new Date().toISOString() })
+        .eq("id", candidate.id).eq("status", "uploading")
+        .then(({ error }) => { if (error) console.error("Publication heartbeat failed:", error.message); });
+    }, 2 * 60 * 1000);
+    try {
+      await pipeline(Readable.fromWeb(driveResponse.body), createWriteStream(videoPath));
+    } finally {
+      clearInterval(publicationHeartbeat);
+    }
     const fileSize = (await stat(videoPath)).size;
     if (!fileSize) throw new Error("File video kosong.");
 
