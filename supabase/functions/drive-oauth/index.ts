@@ -83,6 +83,13 @@ Deno.serve(async (req: Request) => {
   const { data, error } = await userClient.auth.getUser();
   if (error || !data.user) return json({ error: "Sesi login tidak valid." }, 401);
   try {
+    const requestBody = await req.clone().json().catch(() => ({}));
+    if (requestBody.action === "status") {
+      const { data: connection, error } = await admin.from("drive_connections")
+        .select("connected_at").eq("user_id", data.user.id).maybeSingle();
+      if (error) throw error;
+      return json({ connected: Boolean(connection), connected_at: connection?.connected_at ?? null });
+    }
     const state = base64(crypto.getRandomValues(new Uint8Array(48))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
     const stateHash = await hashState(state);
     const { error: insertError } = await admin.from("drive_oauth_states").insert({ state_hash: stateHash, user_id: data.user.id, expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString() });
