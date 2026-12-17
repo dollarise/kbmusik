@@ -138,7 +138,7 @@ async function processScheduledPublication() {
     const tokenResponse = await fetch(`${url}/functions/v1/youtube-oauth`, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, apikey: key, "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "worker_access_token", user_id: candidate.user_id }),
+      body: JSON.stringify({ action: "worker_access_token", user_id: candidate.user_id, include_playlist: Boolean(candidate.playlist_id) }),
     });
     const tokenPayload = await tokenResponse.json();
     if (!tokenResponse.ok || !tokenPayload.access_token) throw new Error(tokenPayload.error || "Gagal memperoleh akses YouTube.");
