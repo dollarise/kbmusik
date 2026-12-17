@@ -32,6 +32,12 @@ export default function VideoJadiPage() {
   const [youtubeVideoId, setYoutubeVideoId] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [outputLink, setOutputLink] = useState("");
+  const [publishTitle, setPublishTitle] = useState("");
+  const [publishDescription, setPublishDescription] = useState("");
+  const [publishTags, setPublishTags] = useState("");
+  const [publishPrivacy, setPublishPrivacy] = useState<"private" | "unlisted" | "public">("private");
+  const [publishAt, setPublishAt] = useState("");
+  const [savingPublication, setSavingPublication] = useState(false);
 
   const selectedJob = jobs.find((job) => job.id === selectedId);
 
@@ -66,6 +72,8 @@ export default function VideoJadiPage() {
   }, [supabase]);
 
   useEffect(() => { void loadJobs(); }, [loadJobs]);
+
+  useEffect(() => { setPublishTitle(selectedJob?.title ?? ""); }, [selectedJob?.id, selectedJob?.title]);
 
   useEffect(() => {
     let active = true;
@@ -184,6 +192,36 @@ export default function VideoJadiPage() {
     setSaving(false);
   }
 
+  async function scheduleYouTubePublication() {
+    if (!userId || !selectedJob?.output_path || !publishTitle.trim() || !publishAt) return;
+    setSavingPublication(true);
+    setError("");
+    setNotice("");
+    const { data: connection, error: connectionError } = await supabase.from("youtube_connections")
+      .select("id").eq("user_id", userId).maybeSingle();
+    if (connectionError || !connection) {
+      setError("Hubungkan akun YouTube terlebih dahulu di Pengaturan.");
+      setSavingPublication(false);
+      return;
+    }
+    const scheduledDate = new Date(publishAt);
+    if (Number.isNaN(scheduledDate.getTime()) || scheduledDate.getTime() <= Date.now()) {
+      setError("Pilih waktu tayang yang masih akan datang.");
+      setSavingPublication(false);
+      return;
+    }
+    const tags = publishTags.split(",").map((tag) => tag.trim()).filter(Boolean).slice(0, 500);
+    const { error: insertError } = await supabase.from("youtube_publications").insert({
+      user_id: userId, production_job_id: selectedJob.id,
+      title: publishTitle.trim().slice(0, 100), description: publishDescription.trim().slice(0, 5000),
+      tags, privacy_status: publishPrivacy, scheduled_at: scheduledDate.toISOString(),
+      status: "scheduled", idempotency_key: crypto.randomUUID(),
+    });
+    if (insertError) setError("Jadwal publikasi gagal disimpan: " + insertError.message);
+    else { setNotice("Jadwal publikasi tersimpan."); setPublishAt(""); }
+    setSavingPublication(false);
+  }
+
   async function sendThumbnailToYouTube() {
     if (!selectedJob || !savedPath || file || !youtubeVideoId) return;
     setPublishing(true);
@@ -255,6 +293,15 @@ export default function VideoJadiPage() {
             <div className="thumbnail-actions"><button className="save-button" onClick={() => void saveThumbnail()} disabled={!file || saving}>{saving ? <Loader2 className="spin" size={16}/> : <CheckCircle2 size={16}/>} Simpan thumbnail</button><button className="delete-button" onClick={() => void removeThumbnail()} disabled={!savedPath || saving}><Trash2 size={15}/> Hapus</button></div>
             <div className="youtube-note"><Youtube size={17}/><span><b>Publikasi thumbnail</b><small>{youtubeVideoId ? "Video YouTube sudah terdeteksi. Kirim thumbnail yang tersimpan langsung ke channel." : "Thumbnail dapat dikirim setelah video ini memiliki ID video YouTube dan channel sudah terhubung."}</small></span></div>
             {youtubeVideoId && <button className="youtube-send-button" onClick={() => void sendThumbnailToYouTube()} disabled={!savedPath || !!file || publishing}>{publishing ? <Loader2 className="spin" size={16}/> : <Send size={16}/>} {publishing ? "Mengirim..." : "Kirim thumbnail ke YouTube"}</button>}
+            <div className="youtube-note"><Youtube size={17}/><span><b>Jadwalkan publikasi video</b><small>Isi metadata dan waktu tayang untuk antrean publikasi.</small></span></div>
+            <div className="publication-form">
+              <label>Judul YouTube<input value={publishTitle} maxLength={100} onChange={(event) => setPublishTitle(event.target.value)} placeholder="Judul video"/></label>
+              <label>Deskripsi<textarea value={publishDescription} rows={5} maxLength={5000} onChange={(event) => setPublishDescription(event.target.value)} placeholder="Deskripsi video YouTube"/></label>
+              <label>Tag, pisahkan dengan koma<input value={publishTags} onChange={(event) => setPublishTags(event.target.value)} placeholder="ambient music, sleep, rain"/></label>
+              <label>Privasi<select value={publishPrivacy} onChange={(event) => setPublishPrivacy(event.target.value as "private" | "unlisted" | "public")}><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select></label>
+              <label>Waktu tayang (zona waktu perangkat)<input type="datetime-local" value={publishAt} onChange={(event) => setPublishAt(event.target.value)}/></label>
+              <button className="youtube-send-button" onClick={() => void scheduleYouTubePublication()} disabled={!selectedJob?.output_path || !publishTitle.trim() || !publishAt || savingPublication}>{savingPublication ? <Loader2 className="spin" size={16}/> : <Send size={16}/>} Simpan jadwal publikasi</button>
+            </div>
           </section>
         </div>
       }
