@@ -116,7 +116,7 @@ async function processJob(job) {
 async function processScheduledPublication() {
   const now = new Date().toISOString();
   const { data: candidates, error: listError } = await supabase.from("youtube_publications")
-    .select("id,user_id,production_job_id,title,description,tags,privacy_status,scheduled_at,attempt_count")
+    .select("id,user_id,production_job_id,title,description,tags,playlist_id,privacy_status,scheduled_at,attempt_count")
     .eq("status", "scheduled").lte("scheduled_at", now).order("scheduled_at", { ascending: true }).limit(1);
   if (listError) throw listError;
   const candidate = candidates?.[0];
@@ -194,6 +194,14 @@ async function processScheduledPublication() {
     }
     const videoId = uploadedVideo?.id;
     if (!videoId) throw new Error("YouTube tidak mengembalikan ID video.");
+    if (candidate.playlist_id) {
+      const playlistResponse = await fetch("https://www.googleapis.com/youtube/v3/playlistItems?part=snippet", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tokenPayload.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ snippet: { playlistId: candidate.playlist_id, resourceId: { kind: "youtube#video", videoId } } }),
+      });
+      if (!playlistResponse.ok) throw new Error("Video berhasil diunggah, tetapi gagal dimasukkan ke playlist: " + (await playlistResponse.text()).slice(0, 1000));
+    }
     const { error: finishError } = await supabase.from("youtube_publications").update({
       status: "published", youtube_video_id: videoId, published_at: new Date().toISOString(),
       updated_at: new Date().toISOString(), last_error: null,
