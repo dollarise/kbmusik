@@ -92,7 +92,18 @@ async function processJob(job) {
       action: "create_output_upload", user_id: job.user_id,
       name: `${job.title || "KBMusik"}-${job.id}.mp4`, size: outputSize,
     });
-    const { upload_url: uploadUrl } = await sessionResponse.json();
+    const uploadInit = await sessionResponse.json();
+    if (uploadInit.existing_file?.id) {
+      const outputPath = uploadInit.existing_file.id;
+      await updateJob(job.id, {
+        status: "completed", progress: 100, output_path: outputPath,
+        finished_at: new Date().toISOString(), error_message: null,
+      });
+      console.log(`Recovered completed Google Drive output for ${job.id}: ${outputPath}`);
+      return;
+    }
+    const uploadUrl = uploadInit.upload_url;
+    if (!uploadUrl) throw new Error("Google Drive tidak mengembalikan URL upload.");
     const uploadChunkSize = 64 * 1024 * 1024;
     let uploaded = null;
     for (let start = 0; start < outputSize; start += uploadChunkSize) {
