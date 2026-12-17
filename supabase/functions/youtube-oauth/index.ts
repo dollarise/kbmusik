@@ -55,7 +55,7 @@ async function encryptToken(token: string) {
 }
 
 function redirectToApp(status: string, reason?: string) {
-  const target = new URL("/", APP_BASE_URL);
+  const target = new URL("/youtube", APP_BASE_URL);
   target.searchParams.set("youtube", status);
   if (reason) target.searchParams.set("reason", reason.slice(0, 180));
   return Response.redirect(target.toString(), 302);
