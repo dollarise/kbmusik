@@ -50,11 +50,15 @@ async function runFfmpeg(args, onProgress) {
 }
 
 async function driveRequest(body) {
+  const action = String(body?.action || "unknown");
+  console.log(`Drive request started: ${action}.`);
   const response = await fetch(`${url}/functions/v1/drive-storage`, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, apikey: key, "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30 * 60 * 1000),
   });
+  console.log(`Drive request response: ${action}, HTTP ${response.status}.`);
   if (!response.ok) throw new Error((await response.text()).slice(0, 1500));
   return response;
 }
