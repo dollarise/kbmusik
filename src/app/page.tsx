@@ -21,14 +21,12 @@ export default function YouTubeLivePage() {
   const supabase = useMemo(() => createClient(), []);
   const isLivePage = usePathname() === "/live";
   const [assets, setAssets] = useState<Asset[]>([]);
-  const [availableAssets, setAvailableAssets] = useState<Asset[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [authChecking, setAuthChecking] = useState(true);
   const [userEmail, setUserEmail] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [driveNotice, setDriveNotice] = useState("");
   const [notice, setNotice] = useState("");
   const [assetId, setAssetId] = useState("");
   const [title, setTitle] = useState("");
@@ -44,9 +42,7 @@ export default function YouTubeLivePage() {
     else {
       const selected = data.assets || [];
       setAssets(selected);
-      setAvailableAssets(data.available_assets || []);
       setSessions(data.sessions || []);
-      setDriveNotice(data.drive_notice || "");
       if (!selected.some((asset: Asset) => asset.id === assetId)) setAssetId(selected[0]?.id || "");
     }
     setLoading(false);
@@ -91,7 +87,7 @@ export default function YouTubeLivePage() {
   async function prepare() {
     setBusy("prepare"); setError(""); setNotice("");
     if (!assetId || !assets.some((asset) => asset.id === assetId) || !title.trim() || !scheduledAt) {
-      setError("Tambahkan dan pilih video di daftar Video Live, isi judul, dan tentukan waktu mulai LIVE.");
+      setError("Tentukan video dari halaman Video Jadi, isi judul, dan tentukan waktu mulai LIVE.");
       setBusy(""); return;
     }
     const start = new Date(scheduledAt);
@@ -106,20 +102,6 @@ export default function YouTubeLivePage() {
     else {
       setNotice("Broadcast dan stream YouTube berhasil dibuat. Langkah berikutnya: jadwalkan pengiriman melalui Railway.");
       setTitle(""); setDescription(""); setScheduledAt("");
-      await load();
-    }
-    setBusy("");
-  }
-
-  async function changeLiveSelection(assetId: string, selected: boolean) {
-    setBusy(assetId); setError(""); setNotice("");
-    const { data, error: invokeError } = await supabase.functions.invoke("youtube-live", {
-      body: { action: selected ? "select_asset" : "unselect_asset", asset_id: assetId },
-    });
-    if (invokeError || data?.error) setError(data?.error || invokeError?.message || "Gagal memperbarui pilihan video LIVE.");
-    else {
-      if (!selected) setAssetId((current) => current === assetId ? "" : current);
-      setNotice(selected ? "Video ditambahkan ke daftar Video Live." : "Video dihapus dari daftar pilihan LIVE.");
       await load();
     }
     setBusy("");
@@ -171,9 +153,9 @@ export default function YouTubeLivePage() {
         <div className="video-header-title">
           <span className="eyebrow">KBMUSIK / LIVE BROADCAST</span>
           <h1>Video Live</h1>
-          <p>Daftar video Google Drive yang tersedia untuk digunakan sebagai sumber siaran LIVE.</p>
+          <p>Tentukan video sumber siaran LIVE dari halaman Video Jadi di KBMusik Studio.</p>
         </div>
-        <button className="refresh-button" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/> Muat ulang</button>
+        <a className="refresh-button" href="https://kbmusik.web.id/video-jadi" target="_blank" rel="noreferrer"><ExternalLink size={15}/> Buka Video Jadi</a>
       </header>}
       {isLivePage && <header className="video-header">
         <div className="video-header-title"><span className="eyebrow">KBMUSIK / LIVE BROADCAST</span><h1>LIVE</h1><p>Atur jadwal siaran langsung dan pantau status broadcast YouTube.</p></div>
@@ -181,66 +163,28 @@ export default function YouTubeLivePage() {
       </header>}
 
       {error && <div className="feedback error">{error}</div>}
-      {driveNotice && <div className="feedback error">{driveNotice}</div>}
       {notice && <div className="feedback success"><CheckCircle2 size={16}/>{notice}</div>}
 
-      {!isLivePage && <>
-      <section className="youtube-publications-panel" style={{ maxWidth: "none", marginBottom: 16 }}>
-        <div className="card-heading">
-          <div><h2>Video Live — pilihan Mas</h2><p>{assets.length} video yang secara khusus dipilih untuk siaran LIVE.</p></div>
-          <span className="count-pill">{assets.length}</span>
-        </div>
-        {loading ? <p style={{ color: "var(--muted)", fontSize: 11 }}>Memuat daftar pilihan LIVE...</p> :
-          assets.length === 0 ? <p style={{ color: "var(--muted)", fontSize: 11 }}>Belum ada video yang dipilih. Tambahkan video dari daftar Google Drive di bawah.</p> :
-          <div style={{ display: "grid", gap: 8 }}>
-            {assets.map((asset) => (
-              <div key={asset.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: 13, borderRadius: 8, border: assetId === asset.id ? "1px solid #83b7a8" : "1px solid #293744", background: assetId === asset.id ? "#1b2d2b" : "#0f151d", color: "#edf2f7" }}>
-                <Video size={18} color="#a9d3c8"/>
-                <button type="button" onClick={() => setAssetId(asset.id)} style={{ flex: 1, minWidth: 0, textAlign: "left", fontSize: 11, overflowWrap: "anywhere", color: "inherit", background: "transparent", border: 0, cursor: "pointer" }}>{asset.name}</button>
-                <span style={{ fontSize: 10, color: "#b8d9cf" }}>{assetId === asset.id ? "Dipilih untuk jadwal" : "Video Live"}</span>
-                <button type="button" onClick={() => void changeLiveSelection(asset.id, false)} disabled={busy !== ""} className="refresh-button" style={{ padding: "7px 9px" }}>{busy === asset.id ? <Loader2 className="spin" size={13}/> : "Hapus"}</button>
-              </div>
-            ))}
-          </div>
-        }
-      </section>
-
-      <section className="youtube-publications-panel" style={{ maxWidth: "none", marginBottom: 16 }}>
-        <div className="card-heading">
-          <div><h2>Pilih dari Google Drive</h2><p>{availableAssets.length} video tersedia di folder YouTube. Video di sini belum otomatis menjadi video LIVE.</p></div>
-          <span className="count-pill">{availableAssets.length}</span>
-        </div>
-        {loading ? <p style={{ color: "var(--muted)", fontSize: 11 }}>Memuat video Google Drive...</p> :
-          availableAssets.length === 0 ? <p style={{ color: "var(--muted)", fontSize: 11 }}>Belum ada video di folder YouTube Google Drive.</p> :
-          <div style={{ display: "grid", gap: 8 }}>
-            {availableAssets.map((asset) => {
-              const selected = assets.some((item) => item.id === asset.id);
-              return (
-                <div key={asset.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: 13, borderRadius: 8, border: "1px solid #293744", background: "#0f151d", color: "#edf2f7" }}>
-                  <Video size={18} color="#a9d3c8"/>
-                  <span style={{ flex: 1, minWidth: 0, fontSize: 11, overflowWrap: "anywhere" }}>{asset.name}</span>
-                  <button type="button" onClick={() => void changeLiveSelection(asset.id, !selected)} disabled={busy !== ""} className="refresh-button" style={{ padding: "7px 9px" }}>
-                    {busy === asset.id ? <Loader2 className="spin" size={13}/> : selected ? "Sudah dipilih" : "Tambahkan ke Video Live"}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        }
-      </section>
-
-      </>}
+      {!isLivePage && <section className="youtube-connect-card" style={{ maxWidth: "none", textAlign: "left", padding: 24 }}>
+        <div className="youtube-connect-icon" style={{ marginLeft: 0 }}><Video size={28}/></div>
+        <span className="eyebrow">SUMBER VIDEO SIARAN</span>
+        <h2 style={{ marginTop: 8 }}>Pilih video dari Video Jadi</h2>
+        <p className="youtube-connect-description">Pemilihan video untuk siaran LIVE sekarang dilakukan di KBMusik Studio. Buka halaman Video Jadi, lalu tentukan video yang ingin digunakan untuk siaran LIVE. Daftar Google Drive dan pilihan video tidak lagi dikelola dari halaman ini.</p>
+        <a className="youtube-connect-button" href="https://kbmusik.web.id/video-jadi" target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 14, textDecoration: "none" }}>
+          <ExternalLink size={16}/> Buka Video Jadi
+        </a>
+      </section>}
 
       {isLivePage && <>
       <section className="youtube-connect-card" style={{ maxWidth: "none", textAlign: "left", padding: 24 }}>
         <div className="youtube-connect-icon" style={{ marginLeft: 0 }}><RadioTower size={28}/></div>
         <span className="eyebrow">SIARAN BARU</span>
         <h2 style={{ marginTop: 8 }}>Buat jadwal YouTube LIVE</h2>
-        <p className="youtube-connect-description">Pilih video yang sudah tersimpan di Google Drive. KBMusik akan membuat broadcast dan stream YouTube, lalu Railway khusus LIVE mengirim video pada waktu yang ditentukan.</p>
+        <p className="youtube-connect-description">Pilih video yang sudah ditentukan dari halaman Video Jadi di KBMusik Studio. KBMusik akan membuat broadcast dan stream YouTube, lalu Railway khusus LIVE mengirim video pada waktu yang ditentukan.</p>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 14, marginTop: 18 }}>
           <label className="form-field"><span>Video sumber</span>
             <select value={assetId} onChange={(e) => setAssetId(e.target.value)} disabled={loading || !assets.length}>
-              {!assets.length && <option value="">Belum ada video pilihan LIVE</option>}
+              {!assets.length && <option value="">Belum ada video yang ditentukan dari Video Jadi</option>}
               {assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
             </select>
           </label>
