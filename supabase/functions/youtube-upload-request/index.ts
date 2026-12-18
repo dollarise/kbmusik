@@ -41,7 +41,7 @@ Deno.serve(async (req: Request) => {
     const body = await req.json();
     if (body.action !== "request_immediate_upload") return json({ error: "Aksi tidak dikenal." }, 400);
     const jobId = String(body.job_id || "");
-    const title = String(body.title || "").trim().replace(/\\s+/g, " ").slice(0, 100);
+    const title = String(body.title || "").trim().replace(/\s+/g, " ").slice(0, 100);
     if (!jobId || !title) return json({ error: "Video dan judul wajib tersedia." }, 400);
 
     const { data: connection, error: connectionError } = await admin.from("youtube_connections")
@@ -77,7 +77,7 @@ Deno.serve(async (req: Request) => {
     if (titleError) return json({ error: "Riwayat judul gagal diperiksa: " + titleError.message }, 500);
     const duplicate = (titleRows || []).find((row) =>
       row.production_job_id !== jobId &&
-      String(row.title || "").trim().replace(/\\s+/g, " ").toLocaleLowerCase() === normalizedTitle
+      String(row.title || "").trim().replace(/\s+/g, " ").toLocaleLowerCase() === normalizedTitle
     );
     if (duplicate) return json({ error: "Judul ini sudah dipakai video lain. Gunakan judul yang benar-benar baru." }, 409);
 
