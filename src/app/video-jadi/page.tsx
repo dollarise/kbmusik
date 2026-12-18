@@ -562,6 +562,7 @@ export default function VideoJadiPage() {
           <section className="thumbnail-card">
             <div className="card-heading"><div><h2>Thumbnail YouTube</h2><p>{selectedJob?.title}</p></div><span className="ratio-pill">16:9</span></div>
             {outputLink && <p className="drive-output-link"><a href={outputLink} target="_blank" rel="noreferrer">Buka video hasil render di Google Drive ↗</a></p>}
+            {publicationRows.filter((item) => item.status === "scheduled" && item.scheduled_at && new Date(item.scheduled_at).getTime() > Date.now()).map((item) => <button key={"upload-"+item.id} className="youtube-send-button" type="button" onClick={() => void uploadScheduledPublication(item.id)} disabled={publishing}>{publishing ? <Loader2 className="spin" size={14}/> : <Send size={14}/>} Upload ke YouTube sekarang</button>)}
             {selectedJob?.output_path && <button className="youtube-send-button" type="button" onClick={() => void addToLiveLibrary()} disabled={addingToLive}>{addingToLive ? <Loader2 className="spin" size={16}/> : <RadioTower size={16}/>} {addingToLive ? "Menambahkan..." : "Jadikan Video Live"}</button>}
             {selectedJob?.output_path && youtubeVideoId && <button className="delete-button" onClick={() => void deletePublishedOutput()} disabled={deletingOutput}>{deletingOutput ? <Loader2 className="spin" size={15}/> : <Trash2 size={15}/>} {deletingOutput ? "Menghapus file..." : "Hapus MP4 dari Google Drive"}</button>}
             <div className="thumbnail-preview">
@@ -591,7 +592,7 @@ export default function VideoJadiPage() {
                 <div className="publication-history-row" key={item.id}>
                   <div><b>{item.title}</b><small>{item.scheduled_at ? "Jadwal: " + new Date(item.scheduled_at).toLocaleString("id-ID") : "Waktu jadwal tidak tersedia"}</small></div>
                   <span className={"publication-status " + item.status}>{item.status === "scheduled" ? "Jadwal tersimpan · belum diunggah" : item.status === "upload_requested" ? "Menunggu upload sekarang" : item.status === "uploading" ? "Sedang upload" : item.status === "uploaded_scheduled" ? "Sudah diunggah · menunggu tayang" : item.status === "published" ? "Tayang publik" : item.status === "failed" ? "Gagal" : item.status === "needs_review" ? "Perlu pemeriksaan manual" : item.status === "cancelled" ? "Dibatalkan" : item.status}</span>
-                  {item.status === "scheduled" && item.scheduled_at && new Date(item.scheduled_at).getTime() > Date.now() && <button className="youtube-send-button" type="button" onClick={() => void uploadScheduledPublication(item.id)} disabled={publishing}>{publishing ? <Loader2 className="spin" size={14}/> : <Send size={14}/>} Upload ke YouTube sekarang</button>}
+                  
                   {item.youtube_video_id && <a href={"https://www.youtube.com/watch?v=" + item.youtube_video_id} target="_blank" rel="noreferrer">Buka video ↗</a>}
                   {item.uploaded_at && <small>Diunggah: {new Date(item.uploaded_at).toLocaleString("id-ID")}</small>}{item.published_at && <small>Tayang: {new Date(item.published_at).toLocaleString("id-ID")}</small>}
                   {item.last_error && <small className="publication-error">{item.last_error}</small>}
