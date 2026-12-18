@@ -70,6 +70,67 @@ async function updateJob(id, values) {
   if (error) throw error;
 }
 
+async function createVideoThumbnail(job, videoPath, dir, durationSeconds) {
+  const { data: currentJob, error: lookupError } = await supabase.from("production_jobs")
+    .select("thumbnail_path").eq("id", job.id).eq("user_id", job.user_id).maybeSingle();
+  if (lookupError) throw lookupError;
+  if (currentJob?.thumbnail_path) {
+    console.log(`Keeping existing thumbnail for ${job.id}: ${currentJob.thumbnail_path}`);
+    return;
+  }
+
+  const thumbnailPath = path.join(dir, "thumbnail.jpg");
+  const seekSeconds = Math.max(1, Math.min(120, Math.floor(durationSeconds * 0.25)));
+  await runFfmpeg([
+    "-hide_banner", "-y", "-ss", String(seekSeconds), "-i", videoPath,
+    "-frames:v", "1", "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720",
+    "-q:v", "4", "-f", "image2", thumbnailPath,
+  ]);
+  let imageSize = (await stat(thumbnailPath)).size;
+  if (!imageSize) throw new Error("FFmpeg menghasilkan thumbnail kosong.");
+  if (imageSize > 2 * 1024 * 1024) {
+    await runFfmpeg([
+      "-hide_banner", "-y", "-ss", String(seekSeconds), "-i", videoPath,
+      "-frames:v", "1", "-vf", "scale=960:540:force_original_aspect_ratio=increase,crop=960:540",
+      "-q:v", "6", "-f", "image2", thumbnailPath,
+    ]);
+    imageSize = (await stat(thumbnailPath)).size;
+  }
+  if (imageSize > 2 * 1024 * 1024) throw new Error("Thumbnail hasil ekstraksi melebihi batas 2 MB.");
+
+  const storagePath = `${job.user_id}/${job.id}/thumbnail.jpg`;
+  const { error: uploadError } = await supabase.storage.from("kbmusik-thumbnails").upload(
+    storagePath,
+    createReadStream(thumbnailPath),
+    { upsert: true, contentType: "image/jpeg", cacheControl: "3600" },
+  );
+  if (uploadError) throw uploadError;
+
+  const { data: updatedRows, error: updateError } = await supabase.from("production_jobs")
+    .update({ thumbnail_path: storagePath, updated_at: new Date().toISOString() })
+    .eq("id", job.id).eq("user_id", job.user_id).is("thumbnail_path", null)
+    .select("id");
+  if (updateError) throw updateError;
+  if (!updatedRows?.length) {
+    await supabase.storage.from("kbmusik-thumbnails").remove([storagePath]);
+    console.log(`Thumbnail was not attached because a custom thumbnail already exists for ${job.id}.`);
+    return;
+  }
+
+  await supabase.from("media_assets").delete().eq("user_id", job.user_id).eq("storage_path", storagePath);
+  const { error: assetError } = await supabase.from("media_assets").insert({
+    user_id: job.user_id,
+    asset_type: "thumbnail",
+    name: String(job.title || "KBMusik") + " thumbnail",
+    storage_path: storagePath,
+    mime_type: "image/jpeg",
+    size_bytes: imageSize,
+    metadata: { production_job_id: job.id, source: "render-worker-frame-extraction", seek_seconds: seekSeconds },
+  });
+  if (assetError) console.error("Thumbnail saved but media asset index failed:", assetError.message);
+  console.log(`Extracted video thumbnail for ${job.id} at ${seekSeconds}s (${imageSize} bytes).`);
+}
+
 async function processJob(job) {
   // Refresh the processing lease while a render is active, including long Drive transfers.
   const renderHeartbeat = setInterval(() => {
@@ -104,6 +165,11 @@ async function processJob(job) {
       const pct = Math.min(95, Math.max(3, Math.floor((Number(match[1]) / 1000000 / seconds) * 92) + 3));
       void updateJob(job.id, { progress: pct }).catch((error) => console.error("Progress update failed:", error.message));
     });
+    try {
+      await createVideoThumbnail(job, output, dir, seconds);
+    } catch (thumbnailError) {
+      console.error(`Thumbnail extraction failed for ${job.id}; render will continue:`, thumbnailError);
+    }
     const outputSize = (await stat(output)).size;
     const { data: savedDriveSession, error: savedDriveSessionError } = await supabase
       .from("drive_upload_sessions")
