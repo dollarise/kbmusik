@@ -90,7 +90,7 @@ export default function YouTubeLivePage() {
   return (
     <main className="video-page">
       <header className="video-header">
-        <a href="/" className="back-link"><ArrowLeft size={16}/> Workspace</a>
+        <a href="https://kbmusik.web.id/" className="back-link"><ArrowLeft size={16}/> Produksi</a>
         <div className="video-header-title">
           <span className="eyebrow">KBMUSIK / LIVE BROADCAST</span>
           <h1>Video Live</h1>
