@@ -64,9 +64,10 @@ export default function VideoJadiPage() {
     setUserId(authData.user.id);
     const { data, error: jobsError } = await supabase
       .from("production_jobs")
-      .select("id,title,output_path,thumbnail_path,created_at,status")
+      .select("id,title,output_path,thumbnail_path,created_at,status,live_selected_at")
       .eq("user_id", authData.user.id)
       .eq("status", "completed")
+      .is("live_selected_at", null)
       .not("output_path", "is", null)
       .order("created_at", { ascending: false });
     if (jobsError) {
@@ -355,7 +356,9 @@ export default function VideoJadiPage() {
     if (invokeError || data?.error) {
       setError(data?.error || invokeError?.message || "Video gagal ditambahkan ke Video Live.");
     } else {
-      setNotice("Video berhasil ditambahkan ke pustaka Video Live. Buka menu Video Live untuk melihatnya; file tetap tersimpan di Google Drive.");
+      setJobs((current) => current.filter((job) => job.id !== selectedJob.id));
+      setSelectedId((current) => current === selectedJob.id ? (jobs.find((job) => job.id !== selectedJob.id)?.id ?? "") : current);
+      setNotice("Video berhasil dipindahkan ke pustaka Video Live dan dihapus dari daftar Video Jadi. File tetap tersimpan di Google Drive.");
     }
     setAddingToLive(false);
   }
