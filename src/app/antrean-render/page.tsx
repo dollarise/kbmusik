@@ -14,6 +14,7 @@ export default function AntreanRenderPage(){
  const [error,setError]=useState("");
  const [urls,setUrls]=useState<Record<string,string>>({});
  const [retryingId,setRetryingId]=useState<string|null>(null);
+ const [dispatchingId,setDispatchingId]=useState<string|null>(null);
  const load=useCallback(async()=>{
   setLoading(true);setError("");
   const {data:{user},error:authError}=await supabase.auth.getUser();
@@ -31,6 +32,15 @@ export default function AntreanRenderPage(){
   }
   setLoading(false);
  },[supabase]);
+ const startJob=useCallback(async(job:Job)=>{
+  if(job.status!=="queued"||dispatchingId)return;
+  setDispatchingId(job.id);setError("");
+  const {data,error:dispatchError}=await supabase.functions.invoke("dispatch-render",{body:{job_id:job.id}});
+  if(dispatchError||!data?.success)setError(data?.error||dispatchError?.message||"Worker gagal dijalankan.");
+  else setError("");
+  setDispatchingId(null);
+  await load();
+ },[supabase,dispatchingId,load]);
  const retryJob=useCallback(async(job:Job)=>{
   if(job.status!=="failed"||job.output_path||retryingId)return;
   const {data:{user},error:authError}=await supabase.auth.getUser();
@@ -58,6 +68,7 @@ export default function AntreanRenderPage(){
     <div style={{height:8,background:"#333",borderRadius:20,overflow:"hidden",marginTop:18}}><div style={{height:"100%",width:`${job.progress}%`,background:job.status==="failed"?"#d66":"#83b6a2",transition:"width .3s"}}/></div>
     <div style={{display:"flex",justifyContent:"space-between",fontSize:12,opacity:.7,marginTop:7}}><span>Progres render</span><span>{job.progress}%</span></div>
     {job.error_message&&<p style={{color:"#ff9a9a",fontSize:13,marginBottom:0}}>{job.error_message}</p>}
+    {job.status==="queued"&&<button onClick={()=>void startJob(job)} disabled={dispatchingId!==null} style={{display:"inline-flex",gap:8,alignItems:"center",marginTop:14,padding:"9px 12px",borderRadius:9,border:"1px solid #777",background:"transparent",color:"inherit",cursor:"pointer"}}><RefreshCw size={14}/>{dispatchingId===job.id?"Menjalankan worker...":"Jalankan render sekarang"}</button>}
     {job.status==="failed"&&!job.output_path&&<button onClick={()=>void retryJob(job)} disabled={retryingId!==null} style={{display:"inline-flex",gap:8,alignItems:"center",marginTop:14,padding:"9px 12px",borderRadius:9,border:"1px solid #777",background:"transparent",color:"inherit",cursor:"pointer"}}><RotateCcw size={14}/>{retryingId===job.id?"Memasukkan ulang...":"Coba render ulang"}</button>}
     {urls[job.id]&&<a href={urls[job.id]} target="_blank" rel="noreferrer" style={{display:"inline-flex",gap:8,alignItems:"center",marginTop:14,color:"inherit"}}><Download size={15}/> Buka hasil MP4</a>}
    </article>)}</div>}
