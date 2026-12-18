@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm, stat, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, rm, stat } from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
@@ -52,55 +52,6 @@ async function downloadAsset(userId, fileId, destination) {
 async function updateJob(id, values) {
   const { error } = await supabase.from("production_jobs").update({ ...values, updated_at: new Date().toISOString() }).eq("id", id);
   if (error) throw error;
-}
-
-function thumbnailPhrase(title) {
-  const value = String(title || "").toLowerCase();
-  if (/rain|storm|drizzle|thunder/.test(value)) return "RAINY NIGHT ESCAPE";
-  if (/ocean|sea|wave|shore|beach/.test(value)) return "OCEAN CALM";
-  if (/forest|woods|pine|river|mountain|nature/.test(value)) return "PEACEFUL NATURE";
-  if (/fireplace|fire|cabin|winter|snow/.test(value)) return "COZY FIREPLACE";
-  if (/focus|study|work|concentration/.test(value)) return "DEEP FOCUS";
-  if (/meditation|mindful|zen/.test(value)) return "MINDFUL MOMENT";
-  if (/piano/.test(value)) return "GENTLE PIANO";
-  return "DEEP SLEEP & RELAX";
-}
-
-async function createAndSaveThumbnail(job, renderedVideo, directory, durationSeconds) {
-  try {
-    const thumbnailPath = path.join(directory, "youtube-thumbnail.jpg");
-    const overlayPath = path.join(directory, "thumbnail-overlay.txt");
-    await writeFile(overlayPath, thumbnailPhrase(job.title), "utf8");
-    const fontPath = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
-    const seekSeconds = Math.min(Math.max(12, durationSeconds * 0.18), 300);
-    const filter = `scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,drawtext=fontfile=${fontPath}:textfile=${overlayPath}:fontcolor=white:fontsize=58:borderw=3:bordercolor=black@0.85:x=(w-text_w)/2:y=h-text_h-72:box=1:boxcolor=black@0.32:boxborderw=24`;
-    await runFfmpeg([
-      "-hide_banner", "-y", "-ss", String(seekSeconds), "-i", renderedVideo,
-      "-t", "4", "-frames:v", "1", "-vf", filter.replace("scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,thumbnail=60"), "-q:v", "3", thumbnailPath,
-    ]);
-    const image = await readFile(thumbnailPath);
-    if (!image.length || image.length > 2 * 1024 * 1024) {
-      throw new Error("Thumbnail otomatis kosong atau melebihi batas 2 MB.");
-    }
-    const storagePath = `${job.user_id}/${job.id}/thumbnail.jpg`;
-    const { error: uploadError } = await supabase.storage.from("kbmusik-thumbnails").upload(storagePath, image, {
-      upsert: true, contentType: "image/jpeg", cacheControl: "3600",
-    });
-    if (uploadError) throw uploadError;
-    await updateJob(job.id, { thumbnail_path: storagePath });
-    const { error: cleanupError } = await supabase.from("media_assets")
-      .delete().eq("user_id", job.user_id).eq("storage_path", storagePath);
-    if (cleanupError) throw cleanupError;
-    const { error: assetError } = await supabase.from("media_assets").insert({
-      user_id: job.user_id, asset_type: "thumbnail", name: String(job.title || "KBMusik") + " thumbnail",
-      storage_path: storagePath, mime_type: "image/jpeg", size_bytes: image.length,
-      metadata: { production_job_id: job.id, source: "automatic-render-frame", overlay_text: thumbnailPhrase(job.title) },
-    });
-    if (assetError) throw assetError;
-    console.log("Generated automatic YouTube thumbnail for " + job.id);
-  } catch (error) {
-    console.error("Automatic thumbnail generation skipped for " + job.id + ":", error?.message || error);
-  }
 }
 
 async function processJob(job) {
@@ -184,7 +135,6 @@ async function processJob(job) {
           status: "completed", progress: 100, output_path: uploadInit.existing_file.id,
           finished_at: new Date().toISOString(), error_message: null,
         });
-        await createAndSaveThumbnail(job, output, dir, seconds);
         await supabase.from("drive_upload_sessions").delete().eq("job_id", job.id);
         console.log(`Recovered completed Google Drive output for ${job.id}: ${uploadInit.existing_file.id}`);
         return;
@@ -225,7 +175,6 @@ async function processJob(job) {
     const outputPath = uploaded?.id;
     if (!outputPath) throw new Error("Google Drive did not return the rendered file ID.");
     await updateJob(job.id, { status: "completed", progress: 100, output_path: outputPath, finished_at: new Date().toISOString(), error_message: null });
-    await createAndSaveThumbnail(job, output, dir, seconds);
     await supabase.from("drive_upload_sessions").delete().eq("job_id", job.id);
     console.log(`Completed ${job.id}; Google Drive file ${outputPath}`);
   } catch (error) {
@@ -289,7 +238,7 @@ async function processScheduledPublication() {
     hasUploadSession = Boolean(savedSession);
     if (!candidate.production_job_id) throw new Error("Jadwal publikasi tidak terhubung dengan hasil render.");
     const { data: job, error: jobError } = await supabase.from("production_jobs")
-      .select("output_path,title,thumbnail_path").eq("id", candidate.production_job_id).eq("user_id", candidate.user_id).maybeSingle();
+      .select("output_path,title").eq("id", candidate.production_job_id).eq("user_id", candidate.user_id).maybeSingle();
     if (jobError || !job?.output_path) throw new Error("File hasil render tidak ditemukan di Google Drive.");
 
     const tokenResponse = await fetch(`${url}/functions/v1/youtube-oauth`, {
@@ -416,30 +365,9 @@ async function processScheduledPublication() {
         }
       }
     }
-    let thumbnailWarning = null;
-    if (job.thumbnail_path) {
-      const { data: thumbnail, error: thumbnailError } = await supabase.storage.from("kbmusik-thumbnails").download(job.thumbnail_path);
-      if (thumbnailError || !thumbnail) {
-        thumbnailWarning = "Video sudah tayang, tetapi thumbnail otomatis tidak dapat dibaca: " + (thumbnailError?.message || "file tidak ditemukan");
-      } else if (thumbnail.size > 2 * 1024 * 1024 || !["image/jpeg", "image/png"].includes(thumbnail.type)) {
-        thumbnailWarning = "Video sudah tayang, tetapi file thumbnail tidak memenuhi batas YouTube.";
-      } else {
-        const thumbnailResponse = await fetch(
-          "https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=" + encodeURIComponent(videoId),
-          {
-            method: "POST",
-            headers: { Authorization: `Bearer ${tokenPayload.access_token}`, "Content-Type": thumbnail.type },
-            body: new Uint8Array(await thumbnail.arrayBuffer()),
-          },
-        );
-        if (!thumbnailResponse.ok) {
-          thumbnailWarning = "Video sudah tayang, tetapi YouTube gagal memasang thumbnail: " + (await thumbnailResponse.text()).slice(0, 500);
-        }
-      }
-    }
     const { error: finishError } = await supabase.from("youtube_publications").update({
       status: "published", youtube_video_id: videoId, published_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(), last_error: [playlistWarning, thumbnailWarning].filter(Boolean).join(" | ") || null,
+      updated_at: new Date().toISOString(), last_error: playlistWarning,
     }).eq("id", candidate.id);
     if (finishError) throw finishError;
     await supabase.from("youtube_upload_sessions").delete().eq("publication_id", candidate.id);
