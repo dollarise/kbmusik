@@ -460,7 +460,7 @@ async function processScheduledPublication() {
       if (saveSessionError) throw saveSessionError;
       hasUploadSession = true;
     }
-    const chunkSize = 64 * 1024 * 1024;
+    const chunkSize = 8 * 1024 * 1024;
     for (; start < fileSize;) {
       const end = Math.min(start + chunkSize, fileSize);
       const response = await fetch(uploadUrl, {
