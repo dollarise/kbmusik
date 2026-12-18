@@ -31,7 +31,7 @@
 .publication-history-row small{font-size:10px;color:#8c9aa8;line-height:1.45;overflow-wrap:anywhere}
 .publication-history-row a{font-size:10px;color:#a8d6c8;text-decoration:none}
 .publication-status{width:max-content;padding:4px 8px;border-radius:20px;font-size:9px;border:1px solid #344451;background:#17212b;color:#c2ced8}
-.publication-status.published{background:#172a22;border-color:#315849;color:#b6e0cc}
+.publication-status.uploaded_private{background:#172a22;border-color:#315849;color:#b6e0cc}.publication-status.published{background:#172a22;border-color:#315849;color:#b6e0cc}
 .publication-status.failed{background:#2a1b20;border-color:#603b42;color:#efb8bd}
 .publication-status.uploading{background:#29251a;border-color:#625332;color:#e6d39a}
 .publication-status.scheduled{background:#17232b;border-color:#304b5a;color:#b7d7e8}
