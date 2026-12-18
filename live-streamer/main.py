@@ -81,20 +81,40 @@ def stop_process():
     process = None
 
 
+def probe_video(video_url: str, video_headers: dict[str, str]) -> tuple[float, bool]:
+    command = ["ffprobe", "-v", "error"]
+    if video_headers.get("Authorization"):
+        command.extend(["-headers", "Authorization: " + video_headers["Authorization"] + "\r\n"])
+    command.extend(["-show_entries", "format=duration:stream=codec_type", "-of", "json", video_url])
+    result = subprocess.run(command, capture_output=True, text=True, timeout=90, check=True)
+    metadata = json.loads(result.stdout)
+    duration = float(metadata.get("format", {}).get("duration") or 0)
+    if duration <= 0:
+        raise RuntimeError("Durasi video sumber tidak dapat dibaca.")
+    has_audio = any(stream.get("codec_type") == "audio" for stream in metadata.get("streams", []))
+    return duration, has_audio
+
+
 def launch_stream(video_url: str, video_headers: dict[str, str], rtmp_url: str, stream_key: str):
     global process
     validate_rtmp(rtmp_url)
     validate_video_headers(video_headers)
+    duration, has_audio = probe_video(video_url, video_headers)
     output = rtmp_url.rstrip("/") + "/" + stream_key
-    command = [
-        "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error",
-        "-re", "-stream_loop", "-1",
-    ]
+    command = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-re"]
     if video_headers.get("Authorization"):
         command.extend(["-headers", "Authorization: " + video_headers["Authorization"] + "\r\n"])
+    command.extend(["-i", video_url])
+    if not has_audio:
+        command.extend(["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"])
+        audio_input = "1:a"
+    else:
+        audio_input = "0:a"
     command.extend([
-        "-i", video_url,
-        "-map", "0:v:0", "-map", "0:a:0?",
+        "-filter_complex",
+        f"[0:v:0]tpad=stop_mode=clone:stop_duration=60[v];"
+        f"[{audio_input}]apad=pad_dur=60[a]",
+        "-map", "[v]", "-map", "[a]", "-t", str(duration + 60),
         "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
         "-b:v", "4500k", "-maxrate", "4500k", "-bufsize", "9000k",
         "-g", "60", "-c:a", "aac", "-b:a", "192k", "-ar", "44100",
@@ -102,7 +122,6 @@ def launch_stream(video_url: str, video_headers: dict[str, str], rtmp_url: str, 
     ])
     process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     state.update({"status": "live", "started_at": datetime.now(timezone.utc).isoformat(), "last_error": None})
-
 
 async def poll_scheduled_sessions():
     while True:
