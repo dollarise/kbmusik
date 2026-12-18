@@ -193,7 +193,7 @@ Deno.serve(async (req: Request) => {
           q: "'" + driveConnection.youtube_folder_id + "' in parents and trashed = false and mimeType contains 'video/'",
           pageSize: "100",
           orderBy: "createdTime desc",
-          fields: "files(id,name,mimeType,size,createdTime,webViewLink)",
+          fields: "files(id,name,mimeType,size,createdTime,webViewLink,properties)",
           spaces: "drive",
         });
         const driveResponse = await fetch("https://www.googleapis.com/drive/v3/files?" + query.toString(), {
@@ -222,7 +222,7 @@ Deno.serve(async (req: Request) => {
               metadata: {
                 ...previous,
                 source: "google_drive_youtube_folder",
-                live_selected: previous.live_selected === true,
+                live_selected: file.properties?.kbmusik_live_selected === "true" || previous.live_selected === true,
                 web_view_link: file.webViewLink || null,
                 drive_created_time: file.createdTime || null,
               },
