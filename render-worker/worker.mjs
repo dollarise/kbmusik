@@ -426,6 +426,7 @@ async function processScheduledPublication() {
       if (probe.status === 200 || probe.status === 201) {
         uploadedVideo = await probe.json();
         start = fileSize;
+        await supabase.from("youtube_publications").update({ upload_progress: 100, updated_at: new Date().toISOString() }).eq("id", candidate.id).eq("status", "uploading");
       } else if (probe.status === 308) {
         const range = probe.headers.get("Range");
         const match = range && /bytes=0-(\d+)/.exec(range);
