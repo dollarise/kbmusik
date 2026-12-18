@@ -223,6 +223,44 @@ Deno.serve(async (req: Request) => {
         privacyStatus: item.status?.privacyStatus || "private",
       })) });
     }
+    if (requestBody.action === "list_uploaded_video_titles") {
+      const { data: connection, error: connectionError } = await admin.from("youtube_connections")
+        .select("encrypted_refresh_token,scopes").eq("user_id", authData.user.id).maybeSingle();
+      if (connectionError || !connection?.encrypted_refresh_token) return json({ error: "Akun YouTube belum terhubung." }, 404);
+      if (!Array.isArray(connection.scopes) || !connection.scopes.includes("https://www.googleapis.com/auth/youtube.readonly")) {
+        return json({ error: "Izin baca riwayat YouTube belum tersedia. Hubungkan ulang YouTube di Pengaturan." }, 403);
+      }
+      const refreshToken = await decryptToken(connection.encrypted_refresh_token);
+      const refreshed = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" }),
+      });
+      const tokens = await refreshed.json();
+      if (!refreshed.ok || !tokens.access_token) return json({ error: "Token YouTube gagal diperbarui." }, 502);
+      const headers = { Authorization: "Bearer " + tokens.access_token };
+      const channelResponse = await fetch("https://www.googleapis.com/youtube/v3/channels?part=contentDetails&mine=true", { headers });
+      const channelData = await channelResponse.json();
+      if (!channelResponse.ok) return json({ error: channelData.error?.message || "Gagal membaca channel YouTube." }, 502);
+      const uploadsPlaylistId = channelData.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+      if (!uploadsPlaylistId) return json({ error: "Playlist video unggahan channel tidak ditemukan." }, 404);
+      const titles: string[] = [];
+      let pageToken = "";
+      let pages = 0;
+      do {
+        const params = new URLSearchParams({ part: "snippet", playlistId: uploadsPlaylistId, maxResults: "50" });
+        if (pageToken) params.set("pageToken", pageToken);
+        const response = await fetch("https://www.googleapis.com/youtube/v3/playlistItems?" + params.toString(), { headers });
+        const result = await response.json();
+        if (!response.ok) return json({ error: result.error?.message || "Gagal membaca riwayat video YouTube." }, 502);
+        for (const item of result.items || []) {
+          const title = String(item.snippet?.title || "").trim();
+          if (title) titles.push(title);
+        }
+        pageToken = result.nextPageToken || "";
+        pages += 1;
+      } while (pageToken && pages < 100);
+      return json({ titles, scanned: titles.length, truncated: Boolean(pageToken) });
+    }
     const random = crypto.getRandomValues(new Uint8Array(48));
     const state = base64(random).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
     const stateHash = await hashState(state);
