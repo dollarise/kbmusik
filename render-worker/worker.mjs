@@ -377,7 +377,7 @@ async function processYouTubeUpload() {
     if (!candidate.production_job_id) throw new Error("Jadwal publikasi tidak terhubung dengan hasil render.");
     console.log(`Publication ${candidate.id}: checking rendered job record.`);
     const { data: job, error: jobError } = await supabase.from("production_jobs")
-      .select("output_path,title").eq("id", candidate.production_job_id).eq("user_id", candidate.user_id).maybeSingle();
+      .select("output_path,title,thumbnail_path").eq("id", candidate.production_job_id).eq("user_id", candidate.user_id).maybeSingle();
     if (jobError || !job?.output_path) throw new Error("File hasil render tidak ditemukan di Google Drive.");
     console.log(`Publication ${candidate.id}: rendered job found; Drive file reference is present.`);
 
@@ -507,13 +507,45 @@ async function processYouTubeUpload() {
     const videoId = uploadedVideo?.id;
     console.log(`Publication ${candidate.id}: YouTube transfer finished.`);
     if (!videoId) throw new Error("YouTube tidak mengembalikan ID video.");
-    let playlistWarning = null;
+    let uploadWarning = null;
+    if (job.thumbnail_path && job.thumbnail_path.startsWith(candidate.user_id + "/")) {
+      try {
+        console.log(`Publication ${candidate.id}: downloading saved thumbnail.`);
+        const { data: thumbnailFile, error: thumbnailError } = await supabase.storage
+          .from("kbmusik-thumbnails").download(job.thumbnail_path);
+        if (thumbnailError || !thumbnailFile) throw new Error(thumbnailError?.message || "File thumbnail tidak ditemukan.");
+        if (thumbnailFile.size > 2 * 1024 * 1024) throw new Error("Ukuran thumbnail melebihi batas YouTube 2 MB.");
+        if (!["image/jpeg", "image/png"].includes(thumbnailFile.type)) throw new Error("Format thumbnail harus JPEG atau PNG.");
+        const thumbnailResponse = await fetch(
+          "https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=" + encodeURIComponent(videoId),
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${tokenPayload.access_token}`,
+              "Content-Type": thumbnailFile.type,
+            },
+            body: new Uint8Array(await thumbnailFile.arrayBuffer()),
+          },
+        );
+        if (!thumbnailResponse.ok) {
+          throw new Error("YouTube menolak thumbnail: " + (await thumbnailResponse.text()).slice(0, 800));
+        }
+        console.log(`Publication ${candidate.id}: thumbnail successfully set for video ${videoId}.`);
+      } catch (thumbnailError) {
+        uploadWarning = "Video sudah diunggah, tetapi thumbnail gagal dipasang otomatis: " +
+          String(thumbnailError?.message || thumbnailError).slice(0, 700);
+        console.error(`Publication ${candidate.id}: automatic thumbnail upload failed:`, thumbnailError);
+      }
+    } else {
+      uploadWarning = "Video sudah diunggah, tetapi thumbnail belum tersedia saat upload.";
+      console.warn(`Publication ${candidate.id}: no saved thumbnail was available.`);
+    }
     if (candidate.playlist_id) {
       const existingEntry = await fetch("https://www.googleapis.com/youtube/v3/playlistItems?part=id&playlistId=" + encodeURIComponent(candidate.playlist_id) + "&videoId=" + encodeURIComponent(videoId) + "&maxResults=1", {
         headers: { Authorization: `Bearer ${tokenPayload.access_token}` },
       });
       if (!existingEntry.ok) {
-        playlistWarning = "Video sudah tayang, tetapi status playlist tidak dapat diperiksa: " + (await existingEntry.text()).slice(0, 500);
+        uploadWarning = [uploadWarning, "Video sudah tayang, tetapi status playlist tidak dapat diperiksa: " + (await existingEntry.text()).slice(0, 500)].filter(Boolean).join(" | ");
       } else {
         const existingData = await existingEntry.json();
         if (!existingData.items?.length) {
@@ -522,14 +554,14 @@ async function processYouTubeUpload() {
             headers: { Authorization: `Bearer ${tokenPayload.access_token}`, "Content-Type": "application/json" },
             body: JSON.stringify({ snippet: { playlistId: candidate.playlist_id, resourceId: { kind: "youtube#video", videoId } } }),
           });
-          if (!playlistResponse.ok) playlistWarning = "Video sudah tayang, tetapi gagal dimasukkan ke playlist: " + (await playlistResponse.text()).slice(0, 800);
+          if (!playlistResponse.ok) uploadWarning = [uploadWarning, "Video sudah tayang, tetapi gagal dimasukkan ke playlist: " + (await playlistResponse.text()).slice(0, 800)].filter(Boolean).join(" | ");
         }
       }
     }
     const { error: finishError } = await supabase.from("youtube_publications").update({
       status: "published",
       youtube_video_id: videoId, uploaded_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(), last_error: playlistWarning,
+      updated_at: new Date().toISOString(), last_error: uploadWarning,
     }).eq("id", candidate.id);
     if (finishError) throw finishError;
     await supabase.from("youtube_upload_sessions").delete().eq("publication_id", candidate.id);
