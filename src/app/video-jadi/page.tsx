@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { ArrowLeft, CheckCircle2, CloudUpload, ImagePlus, Loader2, RefreshCw, Trash2, Youtube, Send } from "lucide-react";
+import { ArrowLeft, CheckCircle2, CloudUpload, ImagePlus, Loader2, RadioTower, RefreshCw, Trash2, Youtube, Send } from "lucide-react";
 import { buildScheduleOptions, buildYouTubeDescription, buildYouTubeTags, recommendPlaylistId } from "@/lib/youtube-sop";
 
 type VideoJob = {
@@ -520,6 +520,7 @@ export default function VideoJadiPage() {
           <section className="thumbnail-card">
             <div className="card-heading"><div><h2>Thumbnail YouTube</h2><p>{selectedJob?.title}</p></div><span className="ratio-pill">16:9</span></div>
             {outputLink && <p className="drive-output-link"><a href={outputLink} target="_blank" rel="noreferrer">Buka video hasil render di Google Drive ↗</a></p>}
+            {selectedJob?.output_path && <button className="youtube-send-button" type="button" onClick={() => window.location.assign("https://live.kbmusik.web.id/?driveFileId=" + encodeURIComponent(selectedJob.output_path!) + "&videoTitle=" + encodeURIComponent(selectedJob.title))}><RadioTower size={16}/> Jadikan Video Live</button>}
             {selectedJob?.output_path && youtubeVideoId && <button className="delete-button" onClick={() => void deletePublishedOutput()} disabled={deletingOutput}>{deletingOutput ? <Loader2 className="spin" size={15}/> : <Trash2 size={15}/>} {deletingOutput ? "Menghapus file..." : "Hapus MP4 dari Google Drive"}</button>}
             <div className="thumbnail-preview">
               {previewUrl ? <img src={previewUrl} alt="Pratinjau thumbnail video"/> : <div className="preview-placeholder"><ImagePlus size={30}/><b>Belum ada thumbnail</b><span>Tambahkan gambar 16:9 dengan teks atau identitas visual.</span></div>}
