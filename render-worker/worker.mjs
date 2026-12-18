@@ -80,7 +80,7 @@ async function createVideoThumbnail(job, videoPath, dir, durationSeconds) {
   }
 
   const thumbnailPath = path.join(dir, "thumbnail.jpg");
-  const seekSeconds = Math.max(1, Math.min(120, Math.floor(durationSeconds * 0.25)));
+  const seekSeconds = Math.min(2, Math.max(0, durationSeconds - 0.1));
   await runFfmpeg([
     "-hide_banner", "-y", "-ss", String(seekSeconds), "-i", videoPath,
     "-frames:v", "1", "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720",
