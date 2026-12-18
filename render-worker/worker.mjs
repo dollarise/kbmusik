@@ -328,7 +328,7 @@ async function processScheduledPublication() {
   let claimed = null;
   if (candidate) {
     const { data, error } = await supabase.from("youtube_publications")
-      .update({ status: "uploading", attempt_count: Number(candidate.attempt_count || 0) + 1, updated_at: now, last_error: null })
+      .update({ status: "uploading", upload_progress: 0, attempt_count: Number(candidate.attempt_count || 0) + 1, updated_at: now, last_error: null })
       .eq("id", candidate.id).eq("status", "upload_requested").select(selectFields).maybeSingle();
     if (error) throw error;
     claimed = data;
@@ -477,12 +477,14 @@ async function processScheduledPublication() {
         const range = response.headers.get("Range");
         const match = range && /bytes=0-(\d+)/.exec(range);
         start = match ? Number(match[1]) + 1 : end;
-        await supabase.from("youtube_publications").update({ updated_at: new Date().toISOString() }).eq("id", candidate.id).eq("status", "uploading");
+        const uploadProgress = Math.min(99, Math.floor((start / fileSize) * 100));
+        await supabase.from("youtube_publications").update({ upload_progress: uploadProgress, updated_at: new Date().toISOString() }).eq("id", candidate.id).eq("status", "uploading");
         continue;
       }
       if (!response.ok) throw new Error("Upload ke YouTube gagal: " + (await response.text()).slice(0, 1200));
       uploadedVideo = await response.json();
       start = fileSize;
+      await supabase.from("youtube_publications").update({ upload_progress: 100, updated_at: new Date().toISOString() }).eq("id", candidate.id).eq("status", "uploading");
     }
     const videoId = uploadedVideo?.id;
     if (!videoId) throw new Error("YouTube tidak mengembalikan ID video.");
