@@ -505,8 +505,8 @@ export default function VideoJadiPage() {
       setError(uploadedHistory?.error || "Riwayat unggahan YouTube belum berhasil diperiksa lengkap. Upload dibatalkan untuk mencegah judul ganda.");
       setPublishing(false); setPublishingJobId(""); return;
     }
-    const normalizedTitle = title.replace(/\\s+/g, " ").toLocaleLowerCase();
-    if (uploadedHistory.titles.some((value: string) => String(value || "").trim().replace(/\\s+/g, " ").toLocaleLowerCase() === normalizedTitle)) {
+    const normalizedTitle = title.replace(/\s+/g, " ").toLocaleLowerCase();
+    if (uploadedHistory.titles.some((value: string) => String(value || "").trim().replace(/\s+/g, " ").toLocaleLowerCase() === normalizedTitle)) {
       setError("Judul video ini sudah pernah diunggah ke YouTube. Upload diblokir agar tidak terjadi duplikat.");
       setPublishing(false); setPublishingJobId(""); return;
     }
