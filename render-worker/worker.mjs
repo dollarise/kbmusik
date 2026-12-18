@@ -321,7 +321,7 @@ async function processScheduledPublication() {
   const now = new Date().toISOString();
   const selectFields = "id,user_id,production_job_id,title,description,tags,playlist_id,privacy_status,scheduled_at,attempt_count,updated_at";
   const { data: dueRows, error: listError } = await supabase.from("youtube_publications")
-    .select(selectFields).eq("status", "scheduled").lte("scheduled_at", now)
+    .select(selectFields).eq("status", "upload_requested")
     .order("scheduled_at", { ascending: true }).limit(1);
   if (listError) throw listError;
   let candidate = dueRows?.[0];
@@ -329,7 +329,7 @@ async function processScheduledPublication() {
   if (candidate) {
     const { data, error } = await supabase.from("youtube_publications")
       .update({ status: "uploading", attempt_count: Number(candidate.attempt_count || 0) + 1, updated_at: now, last_error: null })
-      .eq("id", candidate.id).eq("status", "scheduled").select(selectFields).maybeSingle();
+      .eq("id", candidate.id).eq("status", "upload_requested").select(selectFields).maybeSingle();
     if (error) throw error;
     claimed = data;
   } else {
@@ -388,6 +388,15 @@ async function processScheduledPublication() {
     const fileSize = (await stat(videoPath)).size;
     if (!fileSize) throw new Error("File video kosong.");
 
+    if (!candidate.scheduled_at || new Date(candidate.scheduled_at).getTime() <= Date.now()) {
+      await supabase.from("youtube_publications").update({
+        status: "needs_review",
+        last_error: "Waktu jadwal tayang sudah lewat atau tidak valid. Perbarui jadwal sebelum upload.",
+        updated_at: new Date().toISOString(),
+      }).eq("id", candidate.id).eq("status", "uploading");
+      return true;
+    }
+
     const metadata = {
       snippet: {
         title: String(candidate.title || job.title || "KBMusik").slice(0, 100),
@@ -395,7 +404,7 @@ async function processScheduledPublication() {
         tags: normalizeYouTubeTags(candidate.tags),
         categoryId: "10",
       },
-      status: { privacyStatus: "public" },
+      status: { privacyStatus: "private", publishAt: candidate.scheduled_at },
     };
     let uploadUrl = savedSession?.session_url || null;
     let uploadedVideo = null;
@@ -497,12 +506,12 @@ async function processScheduledPublication() {
       }
     }
     const { error: finishError } = await supabase.from("youtube_publications").update({
-      status: "published", youtube_video_id: videoId, published_at: new Date().toISOString(),
+      status: "uploaded_scheduled", youtube_video_id: videoId, uploaded_at: new Date().toISOString(),
       updated_at: new Date().toISOString(), last_error: playlistWarning,
     }).eq("id", candidate.id);
     if (finishError) throw finishError;
     await supabase.from("youtube_upload_sessions").delete().eq("publication_id", candidate.id);
-    console.log(`Published YouTube video ${videoId} for publication ${candidate.id}`);
+    console.log(`Uploaded scheduled YouTube video ${videoId} for publication ${candidate.id}; public release at ${candidate.scheduled_at}`);
   } catch (error) {
     const message = String(error?.message || error).slice(0, 2000);
     await supabase.from("youtube_publications").update({
