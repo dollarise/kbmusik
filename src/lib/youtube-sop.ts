@@ -115,16 +115,22 @@ export function buildScheduleOptions(createdAt: string, publications: Publicatio
   const earliest = addDays(createdDate, 2);
   const today = keyOf(now, WIB);
   const startDate = earliest > today ? earliest : today;
+  const activePublications = publications.filter((item) => item.status !== "cancelled" && item.scheduled_at);
   const reserved = new Set(
-    publications.filter((item) => item.status !== "cancelled" && item.scheduled_at)
-      .map((item) => {
-        const date = new Date(item.scheduled_at!);
-        return `${keyOf(date, WIB)} ${new Intl.DateTimeFormat("en-GB", { timeZone: WIB, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(date)}`;
-      }),
+    activePublications.map((item) => {
+      const date = new Date(item.scheduled_at!);
+      return `${keyOf(date, WIB)} ${new Intl.DateTimeFormat("en-GB", { timeZone: WIB, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(date)}`;
+    }),
   );
+  const dailyCounts = new Map<string, number>();
+  for (const item of activePublications) {
+    const dateKey = keyOf(new Date(item.scheduled_at!), WIB);
+    dailyCounts.set(dateKey, (dailyCounts.get(dateKey) || 0) + 1);
+  }
   const options: ScheduleOption[] = [];
   for (let offset = 0; offset < 30 && options.length < 12; offset += 1) {
     const dateKey = addDays(startDate, offset);
+    if ((dailyCounts.get(dateKey) || 0) >= 2) continue;
     for (const hour of [6, 9]) {
       const utc = zonedTimeToUtc(dateKey, hour, 0, WIB);
       if (utc.getTime() <= now.getTime()) continue;
