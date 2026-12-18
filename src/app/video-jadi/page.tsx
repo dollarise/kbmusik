@@ -584,7 +584,10 @@ export default function VideoJadiPage() {
           <section className="video-list-card">
             <div className="card-heading"><div><h2>Daftar video</h2><p>{jobs.length} video selesai</p></div><span className="count-pill">{jobs.length}</span></div>
             <div className="video-list">{jobs.map((job) => {
-              const publication = jobPublicationStates.find((item) => item.production_job_id === job.id);
+              const jobRows = jobPublicationStates.filter((item) => item.production_job_id === job.id);
+              const publication = jobRows.find((item) => Boolean(item.youtube_video_id) || ["uploaded_scheduled", "uploaded_private", "published"].includes(item.status))
+                || jobRows.find((item) => ["upload_requested", "uploading"].includes(item.status))
+                || jobRows[0];
               const uploaded = Boolean(publication?.youtube_video_id) || ["uploaded_scheduled", "uploaded_private", "published"].includes(publication?.status || "");
               const inProgress = ["upload_requested", "uploading"].includes(publication?.status || "");
               return <div className="video-row-wrap" key={job.id}>
