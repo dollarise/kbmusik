@@ -60,10 +60,11 @@ Deno.serve(async (req: Request) => {
       .order("created_at", { ascending: false }).limit(5);
     if (existingError) return json({ error: "Riwayat publikasi gagal diperiksa: " + existingError.message }, 500);
 
+    const alreadyUploaded = existingRows?.find((row) =>
+      Boolean(row.youtube_video_id) || ["uploaded_scheduled", "uploaded_private", "published"].includes(row.status || "")
+    );
+    if (alreadyUploaded) return json({ error: "Video ini sudah pernah diunggah ke YouTube." }, 409);
     const existing = existingRows?.find((row) => row.status !== "cancelled");
-    if (existing?.youtube_video_id || ["uploaded_scheduled", "uploaded_private", "published"].includes(existing?.status || "")) {
-      return json({ error: "Video ini sudah pernah diunggah ke YouTube." }, 409);
-    }
     if (["upload_requested", "uploading"].includes(existing?.status || "")) {
       return json({ error: "Video ini sedang dalam antrean atau proses upload." }, 409);
     }
@@ -91,6 +92,7 @@ Deno.serve(async (req: Request) => {
       const { data: updated, error: updateError } = await admin.from("youtube_publications")
         .update({
           title, description, tags, playlist_id: playlistId, privacy_status: "private",
+          scheduled_at: existing.status === "failed" && (!existing.scheduled_at || new Date(existing.scheduled_at).getTime() <= Date.now()) ? null : existing.scheduled_at,
           status: "upload_requested", last_error: null, updated_at: new Date().toISOString(),
         })
         .eq("id", existing.id).eq("user_id", userId).is("youtube_video_id", null)
