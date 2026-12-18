@@ -321,11 +321,11 @@ async function processJob(job) {
   }
 }
 
-async function processScheduledPublication() {
+async function processYouTubeUpload() {
   const now = new Date().toISOString();
-  const selectFields = "id,user_id,production_job_id,title,description,tags,playlist_id,privacy_status,scheduled_at,attempt_count,updated_at";
+  const selectFields = "id,user_id,production_job_id,title,description,tags,playlist_id,privacy_status,attempt_count,updated_at";
   const { data: dueRows, error: listError } = await supabase.from("youtube_publications")
-    .select(selectFields).eq("status", "upload_requested").is("scheduled_at", null)
+    .select(selectFields).eq("status", "upload_requested")
     .order("created_at", { ascending: true }).limit(1);
   if (listError) throw listError;
   let candidate = dueRows?.[0];
@@ -339,7 +339,7 @@ async function processScheduledPublication() {
   } else {
     const staleBefore = new Date(Date.now() - 45 * 60 * 1000).toISOString();
     const { data: staleRows, error: staleError } = await supabase.from("youtube_publications")
-      .select(selectFields).eq("status", "uploading").is("scheduled_at", null).lt("updated_at", staleBefore)
+      .select(selectFields).eq("status", "uploading").lt("updated_at", staleBefore)
       .order("updated_at", { ascending: true }).limit(1);
     if (staleError) throw staleError;
     candidate = staleRows?.[0];
@@ -400,15 +400,6 @@ async function processScheduledPublication() {
     const fileSize = (await stat(videoPath)).size;
     console.log(`Publication ${candidate.id}: Drive download finished (${fileSize} bytes).`);
     if (!fileSize) throw new Error("File video kosong.");
-
-    if (candidate.scheduled_at && new Date(candidate.scheduled_at).getTime() <= Date.now()) {
-      await supabase.from("youtube_publications").update({
-        status: "needs_review",
-        last_error: "Waktu jadwal tayang sudah lewat atau tidak valid. Perbarui jadwal sebelum upload.",
-        updated_at: new Date().toISOString(),
-      }).eq("id", candidate.id).eq("status", "uploading");
-      return true;
-    }
 
     const youtubeStatus = {
       privacyStatus: "public",
@@ -575,7 +566,7 @@ const idleExitMs = Number(process.env.IDLE_EXIT_MS || 45000);
 let idleSince = Date.now();
 while (true) {
   try {
-    const publicationWorked = await processScheduledPublication();
+    const publicationWorked = await processYouTubeUpload();
     if (publicationWorked) { idleSince = Date.now(); continue; }
 
     if (workerMode !== "publish-only") {
