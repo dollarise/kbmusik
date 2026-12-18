@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarClock, CheckCircle2, ExternalLink, Loader2, LogIn, LogOut, RadioTower, RefreshCw, Settings2, Square, Video } from "lucide-react";
+import { CalendarClock, CheckCircle2, ExternalLink, Factory, Loader2, LogIn, LogOut, RadioTower, RefreshCw, Settings2, Square, Video } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 type Asset = { id: string; name: string; asset_type: string; mime_type: string; duration_seconds: number | null };
@@ -121,6 +121,7 @@ export default function YouTubeLivePage() {
         <nav>
           <a className="nav-item" href="/"><Video size={17}/>Video Live</a>
           <a className="nav-item active" href="/live"><RadioTower size={17}/>LIVE</a>
+          <a className="nav-item" href="https://kbmusik.web.id/"><Factory size={17}/>Produksi</a>
           <a className="nav-item" href="/pengaturan"><Settings2 size={17}/>Pengaturan</a>
           {!userEmail && <a className="nav-item" href="/login"><LogIn size={17}/>Login</a>}
         </nav>
