@@ -140,6 +140,35 @@ Deno.serve(async (req: Request) => {
       const result = await response.json();
       return response.ok ? json(result) : json({ error: result.error?.message || "File Drive tidak ditemukan." }, response.status);
     }
+
+    if (action === "mark_live" && !isWorker) {
+      const jobId = String(body.job_id || "");
+      if (!jobId) return json({ error: "job_id wajib diisi." }, 400);
+      const { data: job, error: jobError } = await admin.from("production_jobs")
+        .select("id,output_path,status").eq("id", jobId).eq("user_id", userId).maybeSingle();
+      if (jobError || !job?.output_path || job.status !== "completed") {
+        return json({ error: "Video hasil render selesai tidak ditemukan pada akun ini." }, 404);
+      }
+      const folderId = await getYoutubeFolderId(userId, admin);
+      const token = await accessToken(userId, admin);
+      const fileId = String(job.output_path);
+      const fileUrl = "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "?fields=id,name,mimeType,parents,trashed,properties";
+      const fileResponse = await fetch(fileUrl, { headers: { Authorization: "Bearer " + token } });
+      const file = await fileResponse.json();
+      if (!fileResponse.ok || file.trashed || !String(file.mimeType || "").startsWith("video/") ||
+          !Array.isArray(file.parents) || !file.parents.includes(folderId)) {
+        return json({ error: "Video tidak ditemukan di folder YouTube Google Drive milik akun ini." }, 404);
+      }
+      const properties = { ...(file.properties || {}), kbmusik_live_selected: "true" };
+      const updateResponse = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "?fields=id,name,properties", {
+        method: "PATCH",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ properties }),
+      });
+      const updated = await updateResponse.json();
+      if (!updateResponse.ok) return json({ error: updated.error?.message || "Penanda Video Live gagal disimpan di Google Drive." }, updateResponse.status);
+      return json({ success: true, file_id: fileId, name: updated.name || file.name });
+    }
     if (action === "delete_published_output" && !isWorker) {
       const jobId = String(body.job_id || "");
       if (!jobId) return json({ error: "job_id wajib diisi." }, 400);
