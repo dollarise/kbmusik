@@ -57,7 +57,7 @@ Deno.serve(async (req: Request) => {
     const { data: existingRows, error: existingError } = await admin.from("youtube_publications")
       .select("id,title,status,scheduled_at,youtube_video_id")
       .eq("user_id", userId).eq("production_job_id", jobId)
-      .order("created_at", { ascending: false }).limit(5);
+      .order("created_at", { ascending: false });
     if (existingError) return json({ error: "Riwayat publikasi gagal diperiksa: " + existingError.message }, 500);
 
     const alreadyUploaded = existingRows?.find((row) =>
