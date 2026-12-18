@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AudioWaveform, Clapperboard, CloudUpload, Clock3, FolderOpen, Gauge, ListMusic, Settings2, Youtube, LogIn, LogOut, LoaderCircle, CheckCircle2, AlertCircle, FileAudio, Film } from "lucide-react";
+import { AudioWaveform, Clapperboard, CloudUpload, Clock3, FolderOpen, Gauge, ListMusic, Settings2, Youtube, LogIn, LogOut, LoaderCircle, CheckCircle2, AlertCircle, FileAudio, Film, RadioTower } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 const nav = [
@@ -11,6 +11,7 @@ const nav = [
   { label: "Video Jadi", icon: FolderOpen },
   { label: "Publikasi YouTube", icon: Youtube },
   { label: "YouTube Shorts", icon: Clapperboard },
+  { label: "Live", icon: RadioTower },
   { label: "Pengaturan", icon: Settings2 },
   { label: "Login", icon: LogIn },
 ];
@@ -180,7 +181,7 @@ export default function Home() {
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark"><AudioWaveform size={21}/></span><span>KBMusik<small>INSTRUMEN</small></span></div>
         <div className="workspace-label">WORKSPACE</div>
-        <nav>{nav.filter(({label}) => label !== "Login" || !signedIn).map(({label, icon: Icon, active}) => <a className={active ? "nav-item active" : "nav-item"} href={label === "Antrean Render" ? "/antrean-render" : label === "Tes Video" ? "/tes-video" : label === "Video Jadi" ? "/video-jadi" : label === "Publikasi YouTube" ? "/youtube" : label === "YouTube Shorts" ? "/youtube-shorts" : label === "Pengaturan" ? "/pengaturan" : label === "Login" ? "/login" : "#"} key={label}><Icon size={18}/>{label}</a>)}</nav>
+        <nav>{nav.filter(({label}) => label !== "Login" || !signedIn).map(({label, icon: Icon, active}) => <a className={active ? "nav-item active" : "nav-item"} href={label === "Antrean Render" ? "/antrean-render" : label === "Tes Video" ? "/tes-video" : label === "Video Jadi" ? "/video-jadi" : label === "Publikasi YouTube" ? "/youtube" : label === "YouTube Shorts" ? "/youtube-shorts" : label === "Live" ? "https://live.kbmusik.web.id/" : label === "Pengaturan" ? "/pengaturan" : label === "Login" ? "/login" : "#"} key={label}><Icon size={18}/>{label}</a>)}</nav>
         <div className="sidebar-bottom"><div className="status-dot"/> Sistem siap digunakan <span className="version">v0.2</span></div>
       </aside>
       <section className="main-area">
