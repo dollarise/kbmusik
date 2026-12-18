@@ -302,7 +302,7 @@ export default function VideoJadiPage() {
       setSavingPublication(false);
       return;
     }
-    const normalizedTitle = publishTitle.trim().replace(/\\s+/g, " ").toLocaleLowerCase();
+    const normalizedTitle = publishTitle.trim().replace(/\s+/g, " ").toLocaleLowerCase();
     const { data: existingTitles, error: titleCheckError } = await supabase.from("youtube_publications")
       .select("id,title,status").eq("user_id", userId).neq("status", "cancelled");
     if (titleCheckError) {
@@ -311,7 +311,7 @@ export default function VideoJadiPage() {
       return;
     }
     const duplicateTitle = (existingTitles ?? []).find((item) =>
-      String(item.title || "").trim().replace(/\\s+/g, " ").toLocaleLowerCase() === normalizedTitle
+      String(item.title || "").trim().replace(/\s+/g, " ").toLocaleLowerCase() === normalizedTitle
     );
     if (duplicateTitle) {
       setError("Judul ini sudah pernah dipakai atau masih terjadwal. Gunakan judul yang benar-benar baru.");
@@ -348,7 +348,7 @@ export default function VideoJadiPage() {
         setError("Jadwal publikasi gagal disimpan: " + insertError.message);
       }
     }
-    else { setNotice("Jadwal publikasi tersimpan."); setPublishAt(""); await loadPublicationHistory(); }
+    else { setNotice("Jadwal publikasi tersimpan."); setAllPublications((current) => [...current, { scheduled_at: scheduledDate.toISOString(), status: "scheduled" }]); setPublishAt(""); await loadPublicationHistory(); }
     setSavingPublication(false);
   }
 
@@ -431,7 +431,7 @@ export default function VideoJadiPage() {
               <label>Tag, pisahkan dengan koma<input value={publishTags} onChange={(event) => setPublishTags(event.target.value)} placeholder="ambient music, sleep, rain"/></label>
               <label>Playlist YouTube<select value={selectedPlaylistId} onChange={(event) => setSelectedPlaylistId(event.target.value)}><option value="">Jangan masukkan ke playlist</option>{youtubePlaylists.map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.title} · {playlist.privacyStatus}</option>)}</select></label>
               <button type="button" className="refresh-button" onClick={() => void loadYoutubePlaylists()} disabled={loadingPlaylists}>{loadingPlaylists ? <Loader2 className="spin" size={14}/> : <RefreshCw size={14}/>} Muat ulang playlist</button>
-              <label>Privasi<input value={publishPrivacy === "public" ? "Public" : "Public"} readOnly aria-readonly="true"/></label>
+              <label>Privasi<input value="Public" readOnly aria-readonly="true"/></label>
               <label>Waktu tayang (Eastern Time / WIB)<select value={publishAt} onChange={(event) => setPublishAt(event.target.value)}><option value="">Pilih slot yang tersedia</option>{scheduleOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
               <small className="publication-help">Jadwal dimulai minimal 2 hari setelah video dibuat. Maksimal 2 video per tanggal WIB: 06.00 dan 09.00. Jam ET otomatis menyesuaikan daylight saving time.</small>
               <button className="youtube-send-button" onClick={() => void scheduleYouTubePublication()} disabled={!selectedJob?.output_path || !publishTitle.trim() || !publishAt || savingPublication}>{savingPublication ? <Loader2 className="spin" size={16}/> : <Send size={16}/>} Simpan jadwal publikasi</button>
