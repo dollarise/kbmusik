@@ -31,7 +31,9 @@ function corsHeadersFor(req: Request) {
     "Vary": "Origin",
   };
 }
-function json(data: unknown, status = 200, req?: Request) {
+function json(data: unknown, statusOrReq: number | Request = 200, request?: Request) {
+  const status = typeof statusOrReq === "number" ? statusOrReq : 200;
+  const req = statusOrReq instanceof Request ? statusOrReq : request;
   return new Response(JSON.stringify(data), { status, headers: { ...(req ? corsHeadersFor(req) : {}), "Content-Type": "application/json" } });
 }
 function fromBase64(value: string) {
