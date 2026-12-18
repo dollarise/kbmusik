@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, CalendarClock, CheckCircle2, ExternalLink, Loader2, RadioTower, RefreshCw, Square, Video, Settings2, LogIn, LogOut, Factory } from "lucide-react";
+import { CalendarClock, CheckCircle2, ExternalLink, Loader2, RadioTower, RefreshCw, Square, Video, Settings2, LogIn, LogOut } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 type Asset = { id: string; name: string; asset_type: string; mime_type: string; duration_seconds: number | null };
@@ -29,6 +29,7 @@ export default function YouTubeLivePage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [assetId, setAssetId] = useState("");
+  const importedDriveFileRef = useRef("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [scheduledAt, setScheduledAt] = useState("");
@@ -40,9 +41,34 @@ export default function YouTubeLivePage() {
     const { data, error: invokeError } = await supabase.functions.invoke("youtube-live", { body: { action: "list" } });
     if (invokeError || data?.error) setError(data?.error || invokeError?.message || "Gagal memuat data LIVE.");
     else {
-      const selected = data.assets || [];
-      setAssets(selected);
+      let selected = data.assets || [];
       setSessions(data.sessions || []);
+      const params = new URLSearchParams(window.location.search);
+      const driveFileId = params.get("driveFileId") || "";
+      if (driveFileId && importedDriveFileRef.current !== driveFileId) {
+        importedDriveFileRef.current = driveFileId;
+        const { data: matchingAsset, error: matchingError } = await supabase
+          .from("media_assets").select("id").eq("storage_path", driveFileId).maybeSingle();
+        if (matchingError || !matchingAsset?.id) {
+          setError("Video dari Video Jadi belum ditemukan di folder YouTube Google Drive. Pastikan file hasil render tersimpan di folder YouTube.");
+        } else {
+          const { error: selectError } = await supabase.functions.invoke("youtube-live", {
+            body: { action: "select_asset", asset_id: matchingAsset.id },
+          });
+          if (selectError) {
+            setError(selectError.message || "Video gagal ditambahkan ke pilihan LIVE.");
+          } else {
+            const { data: refreshed, error: refreshError } = await supabase.functions.invoke("youtube-live", { body: { action: "list" } });
+            if (refreshError || refreshed?.error) setError(refreshed?.error || refreshError?.message || "Daftar Video Live gagal diperbarui.");
+            else {
+              selected = refreshed.assets || [];
+              setNotice("Video dari Video Jadi berhasil dipilih untuk siaran LIVE.");
+              window.history.replaceState({}, "", window.location.pathname);
+            }
+          }
+        }
+      }
+      setAssets(selected);
       if (!selected.some((asset: Asset) => asset.id === assetId)) setAssetId(selected[0]?.id || "");
     }
     setLoading(false);
@@ -142,14 +168,12 @@ export default function YouTubeLivePage() {
           <a className={isLivePage ? "nav-item active" : "nav-item"} href="/live"><RadioTower size={17}/>LIVE</a>
           <a className="nav-item" href="/pengaturan"><Settings2 size={17}/>Pengaturan</a>
           {!userEmail && <a className="nav-item" href="/login"><LogIn size={17}/>Login</a>}
-          <a className="nav-item" href="https://kbmusik.web.id/"><Factory size={17}/>Produksi</a>
         </nav>
         <div className="sidebar-bottom"><span className="status-dot"/>LIVE Workspace</div>
       </aside>
       <div className="main-area"><main className="video-page">
       <header className="topbar"><div><span className="eyebrow">KBMUSIK / LIVE BROADCAST</span><h1>{isLivePage ? "LIVE" : "Video Live"}</h1></div><div className="top-actions"><span className="cloud-state">{userEmail}</span><button className="home-login-link" onClick={() => void logout()}><LogOut size={15}/> Keluar</button><div className="avatar">{userEmail.charAt(0).toUpperCase() || "E"}</div></div></header>
       {!isLivePage && <header className="video-header">
-        <a href="https://kbmusik.web.id/" className="back-link"><ArrowLeft size={16}/> Produksi</a>
         <div className="video-header-title">
           <span className="eyebrow">KBMUSIK / LIVE BROADCAST</span>
           <h1>Video Live</h1>
