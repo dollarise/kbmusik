@@ -144,14 +144,22 @@ export default function Home() {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("Sesi pengguna tidak ditemukan.");
-      const { error } = await supabase.from("production_jobs").insert({
+      const { data: createdJob, error } = await supabase.from("production_jobs").insert({
         user_id: user.id, title: title.trim(), duration_hours: duration,
         music_asset_id: music.id, background_asset_id: background.id,
         status: "queued", progress: 0,
-      });
+      }).select("id").single();
       if (error) throw error;
       await loadWorkspace(user.id);
-      setMessage({ type: "success", text: "Produksi masuk antrean. Worker KBMusik akan mengambil pekerjaan secara otomatis." });
+      const { data: dispatchResult, error: dispatchError } = await supabase.functions.invoke("dispatch-render", {
+        body: { job_id: createdJob.id },
+      });
+      if (dispatchError || !dispatchResult?.success) {
+        const reason = dispatchResult?.error || dispatchError?.message || "Pemicu worker gagal.";
+        setMessage({ type: "error", text: "Produksi sudah tersimpan dalam antrean, tetapi Worker belum berhasil dijalankan: " + reason });
+      } else {
+        setMessage({ type: "success", text: "Produksi masuk antrean. Render Worker langsung berhasil dipicu." });
+      }
       setTitle("");
       setMusic(null);
       setBackground(null);
