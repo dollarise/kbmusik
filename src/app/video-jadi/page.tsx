@@ -11,6 +11,7 @@ type VideoJob = {
   output_path: string | null;
   thumbnail_path: string | null;
   created_at: string;
+  finished_at?: string | null;
   status: string;
 };
 
@@ -63,7 +64,7 @@ export default function VideoJadiPage() {
     setUserId(authData.user.id);
     const { data, error: jobsError } = await supabase
       .from("production_jobs")
-      .select("id,title,output_path,thumbnail_path,created_at,status,live_selected_at")
+      .select("id,title,output_path,thumbnail_path,created_at,finished_at,status,live_selected_at")
       .eq("user_id", authData.user.id)
       .eq("status", "completed")
       .is("live_selected_at", null)
@@ -472,7 +473,7 @@ export default function VideoJadiPage() {
               const inProgress = ["upload_requested", "uploading"].includes(publication?.status || "");
               return <div className="video-row-wrap" key={job.id}>
                 <button className={job.id === selectedId ? "video-row active" : "video-row"} onClick={() => setSelectedId(job.id)}>
-                  <span className="video-row-icon"><Youtube size={17}/></span><span className="video-row-copy"><b>{job.title}</b><small>{new Date(job.created_at).toLocaleString("id-ID")}</small></span><span className="done-dot"/>
+                  <span className="video-row-icon"><Youtube size={17}/></span><span className="video-row-copy"><b>{job.title}</b><small>Selesai render: {new Date(job.finished_at || job.created_at).toLocaleString("id-ID")}</small></span><span className="done-dot"/>
                 </button>
                 <button className="video-row-upload" type="button" onClick={() => void uploadVideoNow(job)} disabled={uploaded || inProgress || publishing || !job.output_path}>
                   {publishingJobId === job.id ? <Loader2 className="spin" size={13}/> : uploaded ? <CheckCircle2 size={13}/> : inProgress ? <Loader2 className="spin" size={13}/> : <Send size={13}/>}
@@ -510,7 +511,7 @@ export default function VideoJadiPage() {
             </div>
             <div className="youtube-note"><Youtube size={17}/><span><b>Riwayat publikasi</b><small>Status antrean dan tautan video YouTube untuk hasil render ini.</small></span></div>
             <div className="publication-history">
-              {loadingPublications ? <p>Memuat riwayat publikasi...</p> : publicationRows.length === 0 ? <p>Belum ada riwayat upload untuk video ini.</p> : publicationRows.map((item) => (
+              {loadingPublications && publicationRows.length === 0 ? <p>Memuat riwayat publikasi...</p> : publicationRows.length === 0 ? <p>Belum ada riwayat upload untuk video ini.</p> : publicationRows.map((item) => (
                 <div className="publication-history-row" key={item.id}>
                   <div><b>{item.title}</b></div>
                   <span className={"publication-status " + item.status}>{item.status === "upload_requested" ? "Menunggu upload" : item.status === "uploading" ? `Proses upload · ${Math.max(0, Math.min(99, Number(item.upload_progress || 0)))}%` : item.status === "published" ? "Sudah diunggah · Public" : item.status === "failed" ? "Gagal" : item.status === "needs_review" ? "Perlu pemeriksaan manual" : item.status === "cancelled" ? "Dibatalkan" : item.status}</span>
