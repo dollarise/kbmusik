@@ -341,8 +341,13 @@ export default function VideoJadiPage() {
       return;
     }
     const tags: string[] = [];
+    const seenTags = new Set<string>();
     for (const tag of publishTags.split(",").map((value) => value.trim()).filter(Boolean)) {
-      if (!tags.includes(tag) && tags.join(", ").length + tag.length + (tags.length ? 2 : 0) <= 500) tags.push(tag);
+      const normalizedTag = tag.toLocaleLowerCase();
+      if (!seenTags.has(normalizedTag) && tags.join(", ").length + tag.length + (tags.length ? 2 : 0) <= 500) {
+        tags.push(tag);
+        seenTags.add(normalizedTag);
+      }
     }
     const { data: reservedRows, error: reservedError } = await supabase.from("youtube_publications")
       .select("scheduled_at,status").eq("user_id", userId);
