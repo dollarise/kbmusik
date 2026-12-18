@@ -55,5 +55,5 @@
 .asset-card .secondary{flex-shrink:0}
 .studio-thumbnail-preview{display:block;width:100%;max-width:180px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;margin-top:8px;border:1px solid #344451}
 .thumbnail-clear{width:25px;height:25px;display:grid;place-items:center;border:1px solid #354652;border-radius:6px;background:#211b20;color:#e5b9bd;cursor:pointer}
-@media(max-width:1050px){.asset-grid{grid-template-columns:1fr}}
+@media(max-width:760px){.asset-grid{grid-template-columns:1fr}}
 @media(min-width:1051px) and (max-width:1250px){.asset-card{gap:8px;padding:11px}.asset-card .secondary{font-size:9px;padding:7px}}
