@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CalendarClock, CheckCircle2, ExternalLink, Loader2, RadioTower, RefreshCw, Square, Video, Settings2, LogIn, Factory } from "lucide-react";
+import { ArrowLeft, CalendarClock, CheckCircle2, ExternalLink, Loader2, RadioTower, RefreshCw, Square, Video, Settings2, LogIn, LogOut, Factory } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 type Asset = { id: string; name: string; asset_type: string; mime_type: string; duration_seconds: number | null };
@@ -22,6 +22,7 @@ export default function YouTubeLivePage() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [authChecking, setAuthChecking] = useState(true);
+  const [userEmail, setUserEmail] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [driveNotice, setDriveNotice] = useState("");
@@ -55,11 +56,17 @@ export default function YouTubeLivePage() {
         window.location.replace("/login");
         return;
       }
+      setUserEmail(data.session.user.email || "");
       setAuthChecking(false);
     };
     void checkSession();
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!session) window.location.replace("/login");
+      if (!session) {
+        setUserEmail("");
+        window.location.replace("/login");
+      } else {
+        setUserEmail(session.user.email || "");
+      }
     });
     return () => {
       active = false;
@@ -70,6 +77,11 @@ export default function YouTubeLivePage() {
   useEffect(() => {
     if (!authChecking) void load();
   }, [load, authChecking]);
+
+  async function logout() {
+    await supabase.auth.signOut();
+    window.location.assign("/login");
+  }
 
   async function prepare() {
     setBusy("prepare"); setError(""); setNotice("");
@@ -127,12 +139,13 @@ export default function YouTubeLivePage() {
         <nav>
           <a className="nav-item active" href="/"><RadioTower size={17}/>Video Live</a>
           <a className="nav-item" href="/settings"><Settings2 size={17}/>Pengaturan</a>
-          <a className="nav-item" href="/login"><LogIn size={17}/>Login</a>
+          {!userEmail && <a className="nav-item" href="/login"><LogIn size={17}/>Login</a>}
           <a className="nav-item" href="https://kbmusik.web.id/"><Factory size={17}/>Produksi</a>
         </nav>
         <div className="sidebar-bottom"><span className="status-dot"/>LIVE Workspace</div>
       </aside>
       <div className="main-area"><main className="video-page">
+      <header className="topbar"><div><span className="eyebrow">KBMUSIK / LIVE BROADCAST</span><h1>LIVE Workspace</h1></div><div className="top-actions"><span className="cloud-state">{userEmail}</span><button className="home-login-link" onClick={() => void logout()}><LogOut size={15}/> Keluar</button><div className="avatar">{userEmail.charAt(0).toUpperCase() || "E"}</div></div></header>
       <header className="video-header">
         <a href="https://kbmusik.web.id/" className="back-link"><ArrowLeft size={16}/> Produksi</a>
         <div className="video-header-title">
