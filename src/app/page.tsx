@@ -151,7 +151,7 @@ export default function Home() {
       });
       if (error) throw error;
       await loadWorkspace(user.id);
-      setMessage({ type: "success", text: "Produksi masuk antrean. Render akan dimulai saat worker KBMusik aktif." });
+      setMessage({ type: "success", text: "Produksi masuk antrean. Worker KBMusik akan mengambil pekerjaan secara otomatis." });
       setTitle("");
       setMusic(null);
       setBackground(null);
