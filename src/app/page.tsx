@@ -21,6 +21,7 @@ export default function YouTubeLivePage() {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
+  const [authChecking, setAuthChecking] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [driveNotice, setDriveNotice] = useState("");
@@ -45,7 +46,30 @@ export default function YouTubeLivePage() {
     setLoading(false);
   }, [supabase, assetId]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    const checkSession = async () => {
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      if (!active) return;
+      if (sessionError || !data.session) {
+        window.location.replace("/login");
+        return;
+      }
+      setAuthChecking(false);
+    };
+    void checkSession();
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session) window.location.replace("/login");
+    });
+    return () => {
+      active = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, [supabase]);
+
+  useEffect(() => {
+    if (!authChecking) void load();
+  }, [load, authChecking]);
 
   async function prepare() {
     setBusy("prepare"); setError(""); setNotice("");
