@@ -434,12 +434,15 @@ async function processScheduledPublication() {
       return true;
     }
     if (uploadUrl) {
+      console.log(`Publication ${candidate.id}: checking resumable YouTube session progress.`);
       const probe = await fetch(uploadUrl, {
         method: "PUT",
         headers: { Authorization: `Bearer ${tokenPayload.access_token}`, "Content-Length": "0", "Content-Range": `bytes */${fileSize}` },
         body: "",
         duplex: "half",
+        signal: AbortSignal.timeout(5 * 60 * 1000),
       });
+      console.log(`Publication ${candidate.id}: YouTube session probe returned HTTP ${probe.status}.`);
       if (probe.status === 200 || probe.status === 201) {
         uploadedVideo = await probe.json();
         start = fileSize;
@@ -482,6 +485,7 @@ async function processScheduledPublication() {
     const chunkSize = 8 * 1024 * 1024;
     for (; start < fileSize;) {
       const end = Math.min(start + chunkSize, fileSize);
+      console.log(`Publication ${candidate.id}: sending YouTube chunk ${start}-${end - 1} of ${fileSize}.`);
       const response = await fetch(uploadUrl, {
         method: "PUT",
         headers: {
@@ -492,7 +496,9 @@ async function processScheduledPublication() {
         },
         body: createReadStream(videoPath, { start, end: end - 1 }),
         duplex: "half",
+        signal: AbortSignal.timeout(5 * 60 * 1000),
       });
+      console.log(`Publication ${candidate.id}: YouTube chunk response HTTP ${response.status}.`);
       if (response.status === 308) {
         const range = response.headers.get("Range");
         const match = range && /bytes=0-(\d+)/.exec(range);
