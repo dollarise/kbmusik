@@ -158,7 +158,7 @@ export default function YouTubeLivePage() {
         <nav>
           <a className={isLivePage ? "nav-item" : "nav-item active"} href="/"><Video size={17}/>Video Live</a>
           <a className={isLivePage ? "nav-item active" : "nav-item"} href="/live"><RadioTower size={17}/>LIVE</a>
-          <a className="nav-item" href="/settings"><Settings2 size={17}/>Pengaturan</a>
+          <a className="nav-item" href="/pengaturan"><Settings2 size={17}/>Pengaturan</a>
           {!userEmail && <a className="nav-item" href="/login"><LogIn size={17}/>Login</a>}
           <a className="nav-item" href="https://kbmusik.web.id/"><Factory size={17}/>Produksi</a>
         </nav>
