@@ -204,19 +204,30 @@ Deno.serve(async (req: Request) => {
         const driveFiles = Array.isArray(drivePayload.files) ? drivePayload.files : [];
         driveFileIds = driveFiles.map((file: Record<string, unknown>) => String(file.id));
         if (driveFiles.length) {
-          const rows = driveFiles.map((file: Record<string, unknown>) => ({
-            user_id: userId,
-            asset_type: "video",
-            name: String(file.name || "Video tanpa judul"),
-            storage_path: String(file.id),
-            mime_type: String(file.mimeType || "video/mp4"),
-            size_bytes: file.size ? Number(file.size) : null,
-            metadata: {
-              source: "google_drive_youtube_folder",
-              web_view_link: file.webViewLink || null,
-              drive_created_time: file.createdTime || null,
-            },
-          }));
+          const existingIds = driveFiles.map((file: Record<string, unknown>) => String(file.id));
+          const { data: existingAssets, error: existingError } = await admin.from("media_assets")
+            .select("storage_path,metadata").eq("user_id", userId).in("storage_path", existingIds);
+          if (existingError) throw existingError;
+          const existingMetadata = new Map((existingAssets || []).map((row: Record<string, any>) => [row.storage_path, row.metadata || {}]));
+          const rows = driveFiles.map((file: Record<string, unknown>) => {
+            const fileId = String(file.id);
+            const previous = existingMetadata.get(fileId) || {};
+            return {
+              user_id: userId,
+              asset_type: "video",
+              name: String(file.name || "Video tanpa judul"),
+              storage_path: fileId,
+              mime_type: String(file.mimeType || "video/mp4"),
+              size_bytes: file.size ? Number(file.size) : null,
+              metadata: {
+                ...previous,
+                source: "google_drive_youtube_folder",
+                live_selected: previous.live_selected === true,
+                web_view_link: file.webViewLink || null,
+                drive_created_time: file.createdTime || null,
+              },
+            };
+          });
           const { error: syncError } = await admin.from("media_assets")
             .upsert(rows, { onConflict: "user_id,storage_path" });
           if (syncError) throw syncError;
@@ -226,12 +237,38 @@ Deno.serve(async (req: Request) => {
       if (!driveFileIds.length) {
         return json({ sessions: (sessions || []).map(publicSession), assets: [], drive_notice: driveNotice });
       }
-      const { data: assets, error: assetError } = await admin.from("media_assets")
-        .select("id,name,asset_type,mime_type,duration_seconds,created_at")
+      const { data: allAssets, error: assetError } = await admin.from("media_assets")
+        .select("id,name,asset_type,mime_type,duration_seconds,created_at,metadata")
         .eq("user_id", userId).eq("asset_type", "video").in("storage_path", driveFileIds)
         .order("created_at", { ascending: false }).limit(100);
       if (assetError) throw assetError;
-      return json({ sessions: (sessions || []).map(publicSession), assets: assets || [], drive_notice: driveNotice });
+      const availableAssets = allAssets || [];
+      const selectedAssets = availableAssets.filter((asset: Record<string, any>) => asset.metadata?.live_selected === true);
+      const publicAsset = (asset: Record<string, any>) => ({
+        id: asset.id, name: asset.name, asset_type: asset.asset_type,
+        mime_type: asset.mime_type, duration_seconds: asset.duration_seconds,
+      });
+      return json({
+        sessions: (sessions || []).map(publicSession),
+        assets: selectedAssets.map(publicAsset),
+        available_assets: availableAssets.map(publicAsset),
+        drive_notice: driveNotice,
+      });
+    }
+
+    if (action === "select_asset" || action === "unselect_asset") {
+      const assetId = String(body.asset_id || "");
+      if (!assetId) return json({ error: "Video wajib dipilih." }, 400);
+      const { data: asset, error: assetError } = await admin.from("media_assets")
+        .select("id,metadata,storage_path,mime_type").eq("id", assetId).eq("user_id", userId).maybeSingle();
+      if (assetError || !asset || !asset.mime_type?.startsWith("video/") || !asset.storage_path) {
+        return json({ error: "Video Google Drive tidak ditemukan pada akun ini." }, 404);
+      }
+      const metadata = { ...(asset.metadata || {}), live_selected: action === "select_asset" };
+      const { error: updateError } = await admin.from("media_assets").update({ metadata })
+        .eq("id", assetId).eq("user_id", userId);
+      if (updateError) throw updateError;
+      return json({ ok: true, selected: action === "select_asset" });
     }
 
     if (action === "prepare") {
@@ -247,6 +284,7 @@ Deno.serve(async (req: Request) => {
         .select("id,name,storage_path,mime_type").eq("id", assetId).eq("user_id", userId).maybeSingle();
       if (assetError || !asset) return json({ error: "Video sumber tidak ditemukan pada akun ini." }, 404);
       if (!asset.mime_type?.startsWith("video/") || !asset.storage_path) return json({ error: "File sumber harus berupa video yang tersimpan di Google Drive." }, 400);
+      if (asset.metadata?.live_selected !== true) return json({ error: "Pilih video ini ke daftar Video Live terlebih dahulu." }, 400);
 
       const youtubeToken = await refreshGoogleToken(userId, "youtube_connections", SCOPES.youtube, admin);
       const broadcast = await youtubeApi(youtubeToken, "https://youtube.googleapis.com/youtube/v3/liveBroadcasts?part=snippet,status,contentDetails", {
