@@ -325,8 +325,8 @@ async function processScheduledPublication() {
   const now = new Date().toISOString();
   const selectFields = "id,user_id,production_job_id,title,description,tags,playlist_id,privacy_status,scheduled_at,attempt_count,updated_at";
   const { data: dueRows, error: listError } = await supabase.from("youtube_publications")
-    .select(selectFields).eq("status", "upload_requested")
-    .order("scheduled_at", { ascending: true }).limit(1);
+    .select(selectFields).eq("status", "upload_requested").is("scheduled_at", null)
+    .order("created_at", { ascending: true }).limit(1);
   if (listError) throw listError;
   let candidate = dueRows?.[0];
   let claimed = null;
@@ -339,7 +339,7 @@ async function processScheduledPublication() {
   } else {
     const staleBefore = new Date(Date.now() - 45 * 60 * 1000).toISOString();
     const { data: staleRows, error: staleError } = await supabase.from("youtube_publications")
-      .select(selectFields).eq("status", "uploading").lt("updated_at", staleBefore)
+      .select(selectFields).eq("status", "uploading").is("scheduled_at", null).lt("updated_at", staleBefore)
       .order("updated_at", { ascending: true }).limit(1);
     if (staleError) throw staleError;
     candidate = staleRows?.[0];
