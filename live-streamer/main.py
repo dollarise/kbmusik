@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field, HttpUrl
 
-app = FastAPI(title="KBMusik LIVE Streamer", version="0.1.0")
+app = FastAPI(title="KBMusik LIVE Streamer", version="0.2.0")
 CONTROL_TOKEN = os.environ.get("LIVE_CONTROL_TOKEN", "")
 process: Optional[subprocess.Popen] = None
 scheduled_task: Optional[asyncio.Task] = None
@@ -18,6 +18,7 @@ state = {"status": "idle", "scheduled_at": None, "started_at": None, "last_error
 
 class StartRequest(BaseModel):
     video_url: HttpUrl
+    video_headers: dict[str, str] = Field(default_factory=dict)
     rtmp_url: str = Field(min_length=10, max_length=500)
     stream_key: str = Field(min_length=5, max_length=300)
     scheduled_at: Optional[datetime] = None
@@ -38,6 +39,14 @@ def validate_rtmp(value: str):
         raise HTTPException(400, "Endpoint streaming bukan endpoint YouTube yang diizinkan.")
 
 
+def validate_video_headers(headers: dict[str, str]):
+    if set(headers) - {"Authorization"}:
+        raise HTTPException(400, "Header sumber video tidak diizinkan.")
+    authorization = headers.get("Authorization", "")
+    if authorization and (not authorization.startswith("Bearer ") or len(authorization) > 8192):
+        raise HTTPException(400, "Header otorisasi sumber video tidak valid.")
+
+
 def stop_process():
     global process
     if process and process.poll() is None:
@@ -50,19 +59,25 @@ def stop_process():
     process = None
 
 
-def launch_stream(video_url: str, rtmp_url: str, stream_key: str):
+def launch_stream(video_url: str, video_headers: dict[str, str], rtmp_url: str, stream_key: str):
     global process
     validate_rtmp(rtmp_url)
+    validate_video_headers(video_headers)
     output = rtmp_url.rstrip("/") + "/" + stream_key
     command = [
         "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error",
-        "-re", "-stream_loop", "-1", "-i", video_url,
+        "-re", "-stream_loop", "-1",
+    ]
+    if video_headers.get("Authorization"):
+        command.extend(["-headers", "Authorization: " + video_headers["Authorization"] + "\r\n"])
+    command.extend([
+        "-i", video_url,
         "-map", "0:v:0", "-map", "0:a:0?",
         "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
         "-b:v", "4500k", "-maxrate", "4500k", "-bufsize", "9000k",
         "-g", "60", "-c:a", "aac", "-b:a", "192k", "-ar", "44100",
         "-f", "flv", output,
-    ]
+    ])
     process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     state.update({"status": "live", "started_at": datetime.now(timezone.utc).isoformat(), "last_error": None})
 
@@ -78,7 +93,7 @@ async def wait_and_launch(request: StartRequest):
         if delay:
             state["status"] = "scheduled"
             await asyncio.sleep(delay)
-        launch_stream(str(request.video_url), request.rtmp_url, request.stream_key)
+        launch_stream(str(request.video_url), request.video_headers, request.rtmp_url, request.stream_key)
     except asyncio.CancelledError:
         raise
     except Exception as error:
@@ -105,6 +120,7 @@ async def start(request: StartRequest, authorization: Optional[str] = Header(def
     global scheduled_task
     authorize(authorization.removeprefix("Bearer ") if authorization else None)
     validate_rtmp(request.rtmp_url)
+    validate_video_headers(request.video_headers)
     if request.video_url.scheme != "https":
         raise HTTPException(400, "Sumber video harus menggunakan HTTPS.")
     if process is not None and process.poll() is None:
