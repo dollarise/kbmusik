@@ -111,6 +111,14 @@ export default function YouTubeLivePage() {
     setBusy("");
   }
 
+  if (authChecking) {
+    return (
+      <div className="shell live-workspace-shell" style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}>
+        <p style={{ color: "var(--muted)", fontSize: 13 }}>Memeriksa sesi LIVE...</p>
+      </div>
+    );
+  }
+
   return (
     <div className="shell live-workspace-shell">
       <aside className="sidebar">
