@@ -1,7 +1,5 @@
 name: KBMusik One-time Thumbnail Backfill
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 jobs:
   backfill:
