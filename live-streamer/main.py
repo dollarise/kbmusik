@@ -63,21 +63,26 @@ def launch_stream(video_url: str, rtmp_url: str, stream_key: str):
         "-g", "60", "-c:a", "aac", "-b:a", "192k", "-ar", "44100",
         "-f", "flv", output,
     ]
-    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     state.update({"status": "live", "started_at": datetime.now(timezone.utc).isoformat(), "last_error": None})
 
 
 async def wait_and_launch(request: StartRequest):
-    delay = 0
-    if request.scheduled_at:
-        scheduled = request.scheduled_at
-        if scheduled.tzinfo is None:
-            scheduled = scheduled.replace(tzinfo=timezone.utc)
-        delay = max(0, (scheduled - datetime.now(timezone.utc)).total_seconds())
-    if delay:
-        state["status"] = "scheduled"
-        await asyncio.sleep(delay)
-    launch_stream(str(request.video_url), request.rtmp_url, request.stream_key)
+    try:
+        delay = 0
+        if request.scheduled_at:
+            scheduled = request.scheduled_at
+            if scheduled.tzinfo is None:
+                scheduled = scheduled.replace(tzinfo=timezone.utc)
+            delay = max(0, (scheduled - datetime.now(timezone.utc)).total_seconds())
+        if delay:
+            state["status"] = "scheduled"
+            await asyncio.sleep(delay)
+        launch_stream(str(request.video_url), request.rtmp_url, request.stream_key)
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:
+        state.update({"status": "failed", "last_error": str(error)[:300]})
 
 
 @app.get("/health")
@@ -100,13 +105,18 @@ async def start(request: StartRequest, authorization: Optional[str] = Header(def
     global scheduled_task
     authorize(authorization.removeprefix("Bearer ") if authorization else None)
     validate_rtmp(request.rtmp_url)
+    if request.video_url.scheme != "https":
+        raise HTTPException(400, "Sumber video harus menggunakan HTTPS.")
     if process is not None and process.poll() is None:
         raise HTTPException(409, "Siaran sedang berjalan.")
     if scheduled_task and not scheduled_task.done():
         raise HTTPException(409, "Siaran sudah dijadwalkan.")
     state.update({"status": "starting", "scheduled_at": request.scheduled_at.isoformat() if request.scheduled_at else None, "last_error": None})
     scheduled_task = asyncio.create_task(wait_and_launch(request))
-    return {"accepted": True, "status": "scheduled" if request.scheduled_at and request.scheduled_at > datetime.now(timezone.utc) else "starting"}
+    scheduled = request.scheduled_at
+    if scheduled and scheduled.tzinfo is None:
+        scheduled = scheduled.replace(tzinfo=timezone.utc)
+    return {"accepted": True, "status": "scheduled" if scheduled and scheduled > datetime.now(timezone.utc) else "starting"}
 
 
 @app.post("/stop")
