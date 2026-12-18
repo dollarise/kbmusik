@@ -40,10 +40,12 @@ export default function YouTubeLivePage() {
     const { data, error: invokeError } = await supabase.functions.invoke("youtube-live", { body: { action: "list" } });
     if (invokeError || data?.error) setError(data?.error || invokeError?.message || "Gagal memuat data LIVE.");
     else {
-      setAssets(data.assets || []);
+      const selected = data.assets || [];
+      setAssets(selected);
+      setAvailableAssets(data.available_assets || []);
       setSessions(data.sessions || []);
       setDriveNotice(data.drive_notice || "");
-      if (!assetId && data.assets?.length) setAssetId(data.assets[0].id);
+      if (!selected.some((asset: Asset) => asset.id === assetId)) setAssetId(selected[0]?.id || "");
     }
     setLoading(false);
   }, [supabase, assetId]);
@@ -86,8 +88,8 @@ export default function YouTubeLivePage() {
 
   async function prepare() {
     setBusy("prepare"); setError(""); setNotice("");
-    if (!assetId || !title.trim() || !scheduledAt) {
-      setError("Pilih video, isi judul, dan tentukan waktu mulai LIVE.");
+    if (!assetId || !assets.some((asset) => asset.id === assetId) || !title.trim() || !scheduledAt) {
+      setError("Tambahkan dan pilih video di daftar Video Live, isi judul, dan tentukan waktu mulai LIVE.");
       setBusy(""); return;
     }
     const start = new Date(scheduledAt);
@@ -102,6 +104,20 @@ export default function YouTubeLivePage() {
     else {
       setNotice("Broadcast dan stream YouTube berhasil dibuat. Langkah berikutnya: jadwalkan pengiriman melalui Railway.");
       setTitle(""); setDescription(""); setScheduledAt("");
+      await load();
+    }
+    setBusy("");
+  }
+
+  async function changeLiveSelection(assetId: string, selected: boolean) {
+    setBusy(assetId); setError(""); setNotice("");
+    const { data, error: invokeError } = await supabase.functions.invoke("youtube-live", {
+      body: { action: selected ? "select_asset" : "unselect_asset", asset_id: assetId },
+    });
+    if (invokeError || data?.error) setError(data?.error || invokeError?.message || "Gagal memperbarui pilihan video LIVE.");
+    else {
+      if (!selected && assetId === assetId) setAssetId((current) => current === assetId ? "" : current);
+      setNotice(selected ? "Video ditambahkan ke daftar Video Live." : "Video dihapus dari daftar pilihan LIVE.");
       await load();
     }
     setBusy("");
@@ -163,20 +179,44 @@ export default function YouTubeLivePage() {
 
       <section className="youtube-publications-panel" style={{ maxWidth: "none", marginBottom: 16 }}>
         <div className="card-heading">
-          <div><h2>Video yang tersedia untuk LIVE</h2><p>{assets.length} video ditemukan di folder YouTube Google Drive.</p></div>
+          <div><h2>Video Live — pilihan Mas</h2><p>{assets.length} video yang secara khusus dipilih untuk siaran LIVE.</p></div>
           <span className="count-pill">{assets.length}</span>
         </div>
-        {loading ? <p style={{ color: "var(--muted)", fontSize: 11 }}>Memuat daftar video...</p> :
-          assets.length === 0 ? <p style={{ color: "var(--muted)", fontSize: 11 }}>Belum ada video. Masukkan video yang akan digunakan untuk LIVE ke folder YouTube di Google Drive.</p> :
+        {loading ? <p style={{ color: "var(--muted)", fontSize: 11 }}>Memuat daftar pilihan LIVE...</p> :
+          assets.length === 0 ? <p style={{ color: "var(--muted)", fontSize: 11 }}>Belum ada video yang dipilih. Tambahkan video dari daftar Google Drive di bawah.</p> :
           <div style={{ display: "grid", gap: 8 }}>
             {assets.map((asset) => (
-              <button key={asset.id} type="button" onClick={() => setAssetId(asset.id)}
-                style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", padding: 13, borderRadius: 8, border: assetId === asset.id ? "1px solid #83b7a8" : "1px solid #293744", background: assetId === asset.id ? "#1b2d2b" : "#0f151d", color: "#edf2f7", cursor: "pointer" }}>
+              <div key={asset.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: 13, borderRadius: 8, border: assetId === asset.id ? "1px solid #83b7a8" : "1px solid #293744", background: assetId === asset.id ? "#1b2d2b" : "#0f151d", color: "#edf2f7" }}>
                 <Video size={18} color="#a9d3c8"/>
-                <span style={{ flex: 1, minWidth: 0, fontSize: 11, overflowWrap: "anywhere" }}>{asset.name}</span>
-                <span style={{ fontSize: 10, color: assetId === asset.id ? "#b8d9cf" : "#8492a3" }}>{assetId === asset.id ? "Dipilih" : "Pilih video"}</span>
-              </button>
+                <button type="button" onClick={() => setAssetId(asset.id)} style={{ flex: 1, minWidth: 0, textAlign: "left", fontSize: 11, overflowWrap: "anywhere", color: "inherit", background: "transparent", border: 0, cursor: "pointer" }}>{asset.name}</button>
+                <span style={{ fontSize: 10, color: "#b8d9cf" }}>{assetId === asset.id ? "Dipilih untuk jadwal" : "Video Live"}</span>
+                <button type="button" onClick={() => void changeLiveSelection(asset.id, false)} disabled={busy !== ""} className="refresh-button" style={{ padding: "7px 9px" }}>{busy === asset.id ? <Loader2 className="spin" size={13}/> : "Hapus"}</button>
+              </div>
             ))}
+          </div>
+        }
+      </section>
+
+      <section className="youtube-publications-panel" style={{ maxWidth: "none", marginBottom: 16 }}>
+        <div className="card-heading">
+          <div><h2>Pilih dari Google Drive</h2><p>{availableAssets.length} video tersedia di folder YouTube. Video di sini belum otomatis menjadi video LIVE.</p></div>
+          <span className="count-pill">{availableAssets.length}</span>
+        </div>
+        {loading ? <p style={{ color: "var(--muted)", fontSize: 11 }}>Memuat video Google Drive...</p> :
+          availableAssets.length === 0 ? <p style={{ color: "var(--muted)", fontSize: 11 }}>Belum ada video di folder YouTube Google Drive.</p> :
+          <div style={{ display: "grid", gap: 8 }}>
+            {availableAssets.map((asset) => {
+              const selected = assets.some((item) => item.id === asset.id);
+              return (
+                <div key={asset.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: 13, borderRadius: 8, border: "1px solid #293744", background: "#0f151d", color: "#edf2f7" }}>
+                  <Video size={18} color="#a9d3c8"/>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 11, overflowWrap: "anywhere" }}>{asset.name}</span>
+                  <button type="button" onClick={() => void changeLiveSelection(asset.id, !selected)} disabled={busy !== ""} className="refresh-button" style={{ padding: "7px 9px" }}>
+                    {busy === asset.id ? <Loader2 className="spin" size={13}/> : selected ? "Sudah dipilih" : "Tambahkan ke Video Live"}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         }
       </section>
@@ -189,7 +229,7 @@ export default function YouTubeLivePage() {
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 14, marginTop: 18 }}>
           <label className="form-field"><span>Video sumber</span>
             <select value={assetId} onChange={(e) => setAssetId(e.target.value)} disabled={loading || !assets.length}>
-              {!assets.length && <option value="">Belum ada video tersedia</option>}
+              {!assets.length && <option value="">Belum ada video pilihan LIVE</option>}
               {assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
             </select>
           </label>
