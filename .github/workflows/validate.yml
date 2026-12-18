@@ -1,0 +1,33 @@
+name: KBMusik validation
+on:
+  push:
+    branches: [feature/youtube-metadata-sop]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Type check
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: validation-placeholder
+        run: npx tsc --noEmit
+      - name: Lint changed YouTube metadata files
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: npx eslint src/app/video-jadi/page.tsx src/lib/youtube-sop.ts --rule '@next/next/no-html-link-for-pages: off'
+      - name: Build application
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: validation-placeholder
+        run: npm run build
+      - name: Check render worker syntax
+        run: node --check render-worker/worker.mjs
