@@ -1,0 +1,241 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
+const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const GOOGLE_CLIENT_ID = Deno.env.get("YOUTUBE_CLIENT_ID")!;
+const GOOGLE_CLIENT_SECRET = Deno.env.get("YOUTUBE_CLIENT_SECRET")!;
+const TOKEN_ENCRYPTION_KEY = Deno.env.get("TOKEN_ENCRYPTION_KEY") || "";
+const APP_BASE_URL = Deno.env.get("APP_BASE_URL") || "https://kbmusik.web.id";
+const LIVE_STREAMER_URL = (Deno.env.get("LIVE_STREAMER_URL") || "").replace(/\/$/, "");
+const LIVE_CONTROL_TOKEN = Deno.env.get("LIVE_CONTROL_TOKEN") || "";
+
+const SCOPES = {
+  youtube: "https://www.googleapis.com/auth/youtube.force-ssl",
+  drive: "https://www.googleapis.com/auth/drive.file",
+};
+const corsHeaders = {
+  "Access-Control-Allow-Origin": APP_BASE_URL,
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Vary": "Origin",
+};
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+}
+function fromBase64(value: string) {
+  const binary = atob(value);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+function toBase64(bytes: Uint8Array) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+function keyBytes() {
+  if (!/^[0-9a-fA-F]{64}$/.test(TOKEN_ENCRYPTION_KEY)) throw new Error("TOKEN_ENCRYPTION_KEY belum dikonfigurasi.");
+  return new Uint8Array(TOKEN_ENCRYPTION_KEY.match(/.{2}/g)!.map((part) => parseInt(part, 16)));
+}
+async function encrypt(value: string) {
+  const key = await crypto.subtle.importKey("raw", keyBytes(), "AES-GCM", false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(value));
+  return "v1." + toBase64(iv) + "." + toBase64(new Uint8Array(cipher));
+}
+async function decrypt(value: string) {
+  const [version, iv, cipher] = value.split(".");
+  if (version !== "v1" || !iv || !cipher) throw new Error("Format secret LIVE tersimpan tidak valid.");
+  const key = await crypto.subtle.importKey("raw", keyBytes(), "AES-GCM", false, ["decrypt"]);
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64(iv) }, key, fromBase64(cipher));
+  return new TextDecoder().decode(plain);
+}
+async function refreshGoogleToken(userId: string, table: "youtube_connections" | "drive_connections", scope: string, admin: ReturnType<typeof createClient>) {
+  const { data: connection, error } = await admin.from(table)
+    .select("encrypted_refresh_token,scopes").eq("user_id", userId).maybeSingle();
+  if (error || !connection?.encrypted_refresh_token) throw new Error(table === "drive_connections" ? "Google Drive belum terhubung." : "YouTube belum terhubung.");
+  if (!Array.isArray(connection.scopes) || !connection.scopes.includes(scope)) {
+    throw new Error(table === "drive_connections" ? "Izin Google Drive untuk membaca video belum tersedia." : "Izin YouTube LIVE belum tersedia. Hubungkan ulang YouTube dari Pengaturan.");
+  }
+  const refreshToken = await decrypt(connection.encrypted_refresh_token);
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" }),
+  });
+  const tokens = await response.json();
+  if (!response.ok || !tokens.access_token) throw new Error("Token Google gagal diperbarui.");
+  return tokens.access_token as string;
+}
+async function youtubeApi(accessToken: string, url: string, init: RequestInit = {}) {
+  const response = await fetch(url, {
+    ...init,
+    headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json", ...(init.headers || {}) },
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error?.message || "YouTube API gagal: HTTP " + response.status);
+  return body;
+}
+async function streamer(path: string, body?: unknown, method = "POST") {
+  if (!LIVE_STREAMER_URL || !LIVE_CONTROL_TOKEN) throw new Error("LIVE_STREAMER_URL dan LIVE_CONTROL_TOKEN belum disiapkan pada Supabase Edge Function Secrets.");
+  const response = await fetch(LIVE_STREAMER_URL + path, {
+    method,
+    headers: { Authorization: "Bearer " + LIVE_CONTROL_TOKEN, "Content-Type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.detail || result.error || "LIVE streamer gagal: HTTP " + response.status);
+  return result;
+}
+function publicSession(row: Record<string, unknown>) {
+  return {
+    id: row.id, source_asset_id: row.source_asset_id, title: row.title, description: row.description,
+    scheduled_start_at: row.scheduled_start_at, scheduled_end_at: row.scheduled_end_at,
+    privacy_status: row.privacy_status, status: row.status, youtube_broadcast_id: row.youtube_broadcast_id,
+    watch_url: row.watch_url, started_at: row.started_at, ended_at: row.ended_at,
+    last_error: row.last_error, created_at: row.created_at,
+  };
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  const authorization = req.headers.get("Authorization") || "";
+  if (!authorization.startsWith("Bearer ")) return json({ error: "Login diperlukan." }, 401);
+  const userClient = createClient(SUPABASE_URL, ANON_KEY, {
+    global: { headers: { Authorization: authorization } },
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const { data: authData, error: authError } = await userClient.auth.getUser();
+  if (authError || !authData.user) return json({ error: "Sesi login tidak valid." }, 401);
+  const userId = authData.user.id;
+  const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { autoRefreshToken: false, persistSession: false } });
+
+  try {
+    const body = await req.json();
+    const action = String(body.action || "");
+
+    if (action === "list") {
+      const [{ data: sessions, error: sessionError }, { data: assets, error: assetError }] = await Promise.all([
+        admin.from("youtube_live_sessions").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(50),
+        admin.from("media_assets").select("id,name,asset_type,mime_type,duration_seconds,created_at").eq("user_id", userId).ilike("mime_type", "video/%").order("created_at", { ascending: false }).limit(100),
+      ]);
+      if (sessionError) throw sessionError;
+      if (assetError) throw assetError;
+      return json({ sessions: (sessions || []).map(publicSession), assets: assets || [] });
+    }
+
+    if (action === "prepare") {
+      const assetId = String(body.asset_id || "");
+      const title = String(body.title || "").trim();
+      const description = String(body.description || "").trim().slice(0, 5000);
+      const scheduledStart = new Date(String(body.scheduled_start_at || ""));
+      const privacy = ["private", "unlisted", "public"].includes(body.privacy_status) ? body.privacy_status : "private";
+      if (!assetId || title.length < 3 || title.length > 100 || !Number.isFinite(scheduledStart.getTime()) || scheduledStart.getTime() < Date.now() + 5 * 60 * 1000) {
+        return json({ error: "Pilih video, isi judul, dan jadwalkan minimal 5 menit dari sekarang." }, 400);
+      }
+      const { data: asset, error: assetError } = await admin.from("media_assets")
+        .select("id,name,storage_path,mime_type").eq("id", assetId).eq("user_id", userId).maybeSingle();
+      if (assetError || !asset) return json({ error: "Video sumber tidak ditemukan pada akun ini." }, 404);
+      if (!asset.mime_type?.startsWith("video/") || !asset.storage_path) return json({ error: "File sumber harus berupa video yang tersimpan di Google Drive." }, 400);
+
+      const youtubeToken = await refreshGoogleToken(userId, "youtube_connections", SCOPES.youtube, admin);
+      const broadcast = await youtubeApi(youtubeToken, "https://youtube.googleapis.com/youtube/v3/liveBroadcasts?part=snippet,status,contentDetails", {
+        method: "POST",
+        body: JSON.stringify({
+          snippet: { title, description, scheduledStartTime: scheduledStart.toISOString() },
+          status: { privacyStatus: privacy, selfDeclaredMadeForKids: false },
+          contentDetails: { enableAutoStart: true, enableAutoStop: true, enableDvr: true, recordFromStart: true },
+        }),
+      });
+      let stream: Record<string, any> | null = null;
+      try {
+        stream = await youtubeApi(youtubeToken, "https://youtube.googleapis.com/youtube/v3/liveStreams?part=snippet,cdn,contentDetails", {
+          method: "POST",
+          body: JSON.stringify({
+            snippet: { title: title + " — Stream" },
+            cdn: { frameRate: "30fps", ingestionType: "rtmp", resolution: "1080p" },
+            contentDetails: { isReusable: false },
+          }),
+        });
+        await youtubeApi(youtubeToken, "https://youtube.googleapis.com/youtube/v3/liveBroadcasts/bind?id=" + encodeURIComponent(broadcast.id) + "&part=id,contentDetails&streamId=" + encodeURIComponent(stream.id), { method: "POST" });
+      } catch (error) {
+        if (broadcast.id) await youtubeApi(youtubeToken, "https://youtube.googleapis.com/youtube/v3/liveBroadcasts?id=" + encodeURIComponent(broadcast.id), { method: "DELETE" }).catch(() => null);
+        if (stream?.id) await youtubeApi(youtubeToken, "https://youtube.googleapis.com/youtube/v3/liveStreams?id=" + encodeURIComponent(stream.id), { method: "DELETE" }).catch(() => null);
+        throw error;
+      }
+      const streamKey = stream?.cdn?.ingestionInfo?.streamName;
+      const ingestionAddress = stream?.cdn?.ingestionInfo?.ingestionAddress;
+      if (!broadcast.id || !stream?.id || !streamKey || !ingestionAddress) throw new Error("YouTube tidak mengembalikan konfigurasi stream lengkap.");
+      const encryptedKey = await encrypt(streamKey);
+      const { data: session, error: saveError } = await admin.from("youtube_live_sessions").insert({
+        user_id: userId, source_asset_id: asset.id, title, description,
+        scheduled_start_at: scheduledStart.toISOString(), privacy_status: privacy, status: "draft",
+        youtube_broadcast_id: broadcast.id, youtube_stream_id: stream.id,
+        encrypted_stream_key: encryptedKey, ingestion_address: ingestionAddress,
+        watch_url: "https://www.youtube.com/watch?v=" + broadcast.id,
+      }).select("*").single();
+      if (saveError) throw saveError;
+      return json({ session: publicSession(session), message: "Broadcast YouTube dan stream berhasil disiapkan. Jadwalkan pengiriman dari menu LIVE." });
+    }
+
+    if (action === "schedule") {
+      const sessionId = String(body.session_id || "");
+      const { data: session, error } = await admin.from("youtube_live_sessions").select("*").eq("id", sessionId).eq("user_id", userId).maybeSingle();
+      if (error || !session) return json({ error: "Sesi LIVE tidak ditemukan." }, 404);
+      if (!["draft", "failed"].includes(session.status)) return json({ error: "Sesi LIVE ini tidak berada dalam status yang dapat dijadwalkan." }, 409);
+      const startAt = new Date(session.scheduled_start_at);
+      if (!Number.isFinite(startAt.getTime()) || startAt.getTime() < Date.now() + 60 * 1000) return json({ error: "Waktu mulai harus minimal 1 menit dari sekarang." }, 400);
+      const [youtubeToken, driveToken, streamKey] = await Promise.all([
+        refreshGoogleToken(userId, "youtube_connections", SCOPES.youtube, admin),
+        refreshGoogleToken(userId, "drive_connections", SCOPES.drive, admin),
+        decrypt(session.encrypted_stream_key),
+      ]);
+      const broadcast = await youtubeApi(youtubeToken, "https://youtube.googleapis.com/youtube/v3/liveBroadcasts?part=snippet", {
+        method: "PUT",
+        body: JSON.stringify({ id: session.youtube_broadcast_id, snippet: { title: session.title, description: session.description, scheduledStartTime: startAt.toISOString() } }),
+      });
+      const { data: asset, error: assetError } = await admin.from("media_assets").select("storage_path").eq("id", session.source_asset_id).eq("user_id", userId).maybeSingle();
+      if (assetError || !asset?.storage_path) throw new Error("File video sumber tidak ditemukan.");
+      const videoUrl = "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(asset.storage_path) + "?alt=media";
+      const accepted = await streamer("/start", {
+        video_url: videoUrl,
+        video_headers: { Authorization: "Bearer " + driveToken },
+        rtmp_url: session.ingestion_address,
+        stream_key: streamKey,
+        scheduled_at: startAt.toISOString(),
+      });
+      const { data: updated, error: updateError } = await admin.from("youtube_live_sessions")
+        .update({ status: "scheduled", last_error: null, updated_at: new Date().toISOString() })
+        .eq("id", session.id).eq("user_id", userId).select("*").single();
+      if (updateError) throw updateError;
+      return json({ session: publicSession(updated), streamer: accepted, message: "LIVE dijadwalkan. Railway akan mulai mengirim video pada waktu yang ditentukan." });
+    }
+
+    if (action === "stop") {
+      const sessionId = String(body.session_id || "");
+      const { data: session, error } = await admin.from("youtube_live_sessions").select("id,status").eq("id", sessionId).eq("user_id", userId).maybeSingle();
+      if (error || !session) return json({ error: "Sesi LIVE tidak ditemukan." }, 404);
+      await streamer("/stop");
+      const { data: updated, error: updateError } = await admin.from("youtube_live_sessions")
+        .update({ status: "cancelled", ended_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+        .eq("id", session.id).eq("user_id", userId).select("*").single();
+      if (updateError) throw updateError;
+      return json({ session: publicSession(updated), message: "Siaran atau jadwal LIVE dihentikan." });
+    }
+
+    if (action === "status") {
+      const sessionId = String(body.session_id || "");
+      const { data: session, error } = await admin.from("youtube_live_sessions").select("*").eq("id", sessionId).eq("user_id", userId).maybeSingle();
+      if (error || !session) return json({ error: "Sesi LIVE tidak ditemukan." }, 404);
+      const status = await streamer("/status", undefined, "GET");
+      const running = Boolean(status.process_running);
+      const nextStatus = running ? "live" : session.status;
+      if (nextStatus !== session.status) await admin.from("youtube_live_sessions").update({ status: nextStatus, started_at: session.started_at || new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", session.id);
+      return json({ session: publicSession({ ...session, status: nextStatus }), streamer: status });
+    }
+
+    return json({ error: "Aksi LIVE tidak dikenal." }, 400);
+  } catch (error) {
+    console.error("YouTube LIVE action failed", error);
+    return json({ error: error instanceof Error ? error.message : "youtube_live_failed" }, 500);
+  }
+});
