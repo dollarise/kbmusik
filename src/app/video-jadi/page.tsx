@@ -377,7 +377,11 @@ export default function VideoJadiPage() {
 
   async function uploadVideoNow(job: VideoJob) {
     if (!userId || !job.output_path || publishing) return;
-    const confirmed = window.confirm("Unggah video ini ke YouTube sebagai Public?");
+    if (!job.thumbnail_path) {
+      setError("Simpan thumbnail terlebih dahulu sebelum mengunggah video ke YouTube. Thumbnail akan dipasang otomatis setelah upload selesai.");
+      return;
+    }
+    const confirmed = window.confirm("Unggah video ini ke YouTube sebagai Public dengan thumbnail yang tersimpan?");
     if (!confirmed) return;
     setPublishing(true); setPublishingJobId(job.id); setError(""); setNotice("");
     const title = job.title.trim();
