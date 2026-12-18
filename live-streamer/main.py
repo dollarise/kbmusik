@@ -149,20 +149,26 @@ async def monitor_stream_process():
     global process
     while True:
         if process is not None and process.poll() is not None:
+            exit_code = process.returncode
             session_id = state.get("session_id")
             process = None
-            state.update({"status": "failed", "last_error": "Proses FFmpeg berhenti.", "session_id": None})
+            completed = exit_code == 0
+            state.update({
+                "status": "ended" if completed else "failed",
+                "last_error": None if completed else "Proses FFmpeg berhenti sebelum durasi selesai.",
+                "session_id": None,
+            })
             if session_id and CONTROL_TOKEN:
                 try:
+                    action = "mark_ended" if completed else "mark_failed"
                     await asyncio.to_thread(post_control, {
-                        "action": "mark_failed",
+                        "action": action,
                         "session_id": session_id,
-                        "error": "Proses FFmpeg berhenti. Periksa sumber video atau koneksi YouTube.",
+                        "error": "Proses FFmpeg berhenti sebelum durasi selesai." if not completed else "",
                     })
                 except Exception:
                     pass
         await asyncio.sleep(2)
-
 
 @app.on_event("startup")
 async def startup_tasks():
