@@ -126,24 +126,6 @@ export default function YouTubePage() {
       </header>
       {error && <div className="feedback error">{error}</div>}
       {notice && <div className="feedback success"><CheckCircle2 size={16}/>{notice}</div>}
-      {loading ? <div className="empty-state"><Loader2 className="spin" size={22}/> Memeriksa koneksi...</div> :
-        <section className="youtube-connect-card">
-          <div className="youtube-connect-icon"><Youtube size={30}/></div>
-          <span className="eyebrow">YOUTUBE CHANNEL</span>
-          {connection ? <>
-            <h2>{connection.channel_title || "Channel terhubung"}</h2>
-            <p className="youtube-channel-id">{connection.channel_handle || connection.channel_id}</p>
-            <div className="connected-status"><CheckCircle2 size={16}/> Terhubung dengan aman</div>
-            <p className="youtube-connect-description">Token YouTube disimpan terenkripsi di backend dan hanya digunakan untuk membaca channel serta publikasi video.</p>
-            <button className="youtube-connect-button" onClick={() => void connect()} disabled={connecting}>{connecting ? <Loader2 className="spin" size={16}/> : <ExternalLink size={16}/>} Hubungkan ulang akun Google</button>
-          </> : <>
-            <h2>Hubungkan channel YouTube</h2>
-            <p className="youtube-connect-description">Masuk dengan akun Google yang memiliki channel tujuan. Koneksi ini hanya meminta izin YouTube; akses Google Drive diatur terpisah pada menu Pengaturan.</p>
-            <button className="youtube-connect-button" onClick={() => void connect()} disabled={connecting}>{connecting ? <Loader2 className="spin" size={16}/> : <Youtube size={17}/>} Hubungkan dengan Google</button>
-            <small className="youtube-connect-footnote">Anda akan diarahkan ke halaman persetujuan resmi Google.</small>
-          </>}
-        </section>
-      }
       <section className="youtube-publications-panel">
         <div className="card-heading"><div><h2>Riwayat & antrean publikasi</h2><p>Daftar video yang dijadwalkan, dikirim, atau sudah tayang. Status diperbarui otomatis setiap 15 detik.</p></div><button className="refresh-button" onClick={() => void loadPublications()} disabled={loadingPublications}><RefreshCw size={14}/> Perbarui</button></div>
         <a className="publication-manage-link" href="/video-jadi">Pilih video jadi untuk membuat jadwal publikasi →</a>
