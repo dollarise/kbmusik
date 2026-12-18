@@ -16,7 +16,9 @@ const SCOPES = [
 ];
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": APP_BASE_URL,
+  // The endpoint enforces Supabase user JWT or the worker service-role bearer token.
+  // Wildcard CORS is required because Cloudflare Preview URLs change on each deployment.
+  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
   "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
   "Vary": "Origin",
