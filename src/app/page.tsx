@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CalendarClock, CheckCircle2, ExternalLink, Loader2, RadioTower, RefreshCw, Square, Video } from "lucide-react";
+import { ArrowLeft, CalendarClock, CheckCircle2, ExternalLink, Loader2, RadioTower, RefreshCw, Square, Video, Settings2, LogIn, Factory } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 type Asset = { id: string; name: string; asset_type: string; mime_type: string; duration_seconds: number | null };
@@ -88,7 +88,19 @@ export default function YouTubeLivePage() {
   }
 
   return (
-    <main className="video-page">
+    <div className="shell live-workspace-shell">
+      <aside className="sidebar">
+        <div className="brand"><span className="brand-mark"><RadioTower size={19}/></span><span>KBMusik<small>LIVE WORKSPACE</small></span></div>
+        <div className="workspace-label">MENU UTAMA</div>
+        <nav>
+          <a className="nav-item active" href="/"><RadioTower size={17}/>Video Live</a>
+          <a className="nav-item" href="/settings"><Settings2 size={17}/>Pengaturan</a>
+          <a className="nav-item" href="/login"><LogIn size={17}/>Login</a>
+          <a className="nav-item" href="https://kbmusik.web.id/"><Factory size={17}/>Produksi</a>
+        </nav>
+        <div className="sidebar-bottom"><span className="status-dot"/>LIVE Workspace</div>
+      </aside>
+      <div className="main-area"><main className="video-page">
       <header className="video-header">
         <a href="https://kbmusik.web.id/" className="back-link"><ArrowLeft size={16}/> Produksi</a>
         <div className="video-header-title">
@@ -187,6 +199,7 @@ export default function YouTubeLivePage() {
         <div className="card-heading"><div><h2>Pemisahan layanan</h2><p>Railway hanya menjalankan transport YouTube LIVE.</p></div></div>
         <p style={{ color: "var(--muted)", fontSize: 11, lineHeight: 1.7, marginBottom: 0 }}>Fitur ini tidak menggunakan worker render, antrean produksi, atau publikasi video biasa. Video sumber dibaca dari Google Drive dan dikirim langsung ke endpoint ingest YouTube.</p>
       </section>
-    </main>
+        </main></div>
+    </div>
   );
 }
