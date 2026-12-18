@@ -5,6 +5,8 @@ const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const GOOGLE_CLIENT_ID = Deno.env.get("YOUTUBE_CLIENT_ID")!;
 const GOOGLE_CLIENT_SECRET = Deno.env.get("YOUTUBE_CLIENT_SECRET")!;
+const DRIVE_CLIENT_ID = Deno.env.get("DRIVE_CLIENT_ID")!;
+const DRIVE_CLIENT_SECRET = Deno.env.get("DRIVE_CLIENT_SECRET")!;
 const TOKEN_ENCRYPTION_KEY = Deno.env.get("TOKEN_ENCRYPTION_KEY") || "";
 const APP_BASE_URL = Deno.env.get("APP_BASE_URL") || "https://kbmusik.web.id";
 const LIVE_STREAMER_URL = (Deno.env.get("LIVE_STREAMER_URL") || "").replace(/\/$/, "");
@@ -59,7 +61,7 @@ async function refreshGoogleToken(userId: string, table: "youtube_connections" |
   const refreshToken = await decrypt(connection.encrypted_refresh_token);
   const response = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" }),
+    body: new URLSearchParams({ client_id: table === "drive_connections" ? DRIVE_CLIENT_ID : GOOGLE_CLIENT_ID, client_secret: table === "drive_connections" ? DRIVE_CLIENT_SECRET : GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" }),
   });
   const tokens = await response.json();
   if (!response.ok || !tokens.access_token) throw new Error("Token Google gagal diperbarui.");
