@@ -1,5 +1,7 @@
 name: KBMusik validation
 on:
+  push:
+    branches: [feature/youtube-metadata-sop]
   pull_request:
     branches: [main]
   workflow_dispatch:
