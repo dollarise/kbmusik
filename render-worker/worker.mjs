@@ -388,7 +388,7 @@ async function processScheduledPublication() {
     const fileSize = (await stat(videoPath)).size;
     if (!fileSize) throw new Error("File video kosong.");
 
-    if (!candidate.scheduled_at || new Date(candidate.scheduled_at).getTime() <= Date.now()) {
+    if (candidate.scheduled_at && new Date(candidate.scheduled_at).getTime() <= Date.now()) {
       await supabase.from("youtube_publications").update({
         status: "needs_review",
         last_error: "Waktu jadwal tayang sudah lewat atau tidak valid. Perbarui jadwal sebelum upload.",
@@ -397,6 +397,8 @@ async function processScheduledPublication() {
       return true;
     }
 
+    const youtubeStatus: { privacyStatus: "private"; publishAt?: string } = { privacyStatus: "private" };
+    if (candidate.scheduled_at) youtubeStatus.publishAt = candidate.scheduled_at;
     const metadata = {
       snippet: {
         title: String(candidate.title || job.title || "KBMusik").slice(0, 100),
@@ -404,7 +406,7 @@ async function processScheduledPublication() {
         tags: normalizeYouTubeTags(candidate.tags),
         categoryId: "10",
       },
-      status: { privacyStatus: "private", publishAt: candidate.scheduled_at },
+      status: youtubeStatus,
     };
     let uploadUrl = savedSession?.session_url || null;
     let uploadedVideo = null;
@@ -509,7 +511,8 @@ async function processScheduledPublication() {
       }
     }
     const { error: finishError } = await supabase.from("youtube_publications").update({
-      status: "uploaded_scheduled", youtube_video_id: videoId, uploaded_at: new Date().toISOString(),
+      status: candidate.scheduled_at ? "uploaded_scheduled" : "uploaded_private",
+      youtube_video_id: videoId, uploaded_at: new Date().toISOString(),
       updated_at: new Date().toISOString(), last_error: playlistWarning,
     }).eq("id", candidate.id);
     if (finishError) throw finishError;
