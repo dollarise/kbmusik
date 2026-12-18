@@ -38,7 +38,7 @@ export default function VideoJadiPage() {
   const [publishTitle, setPublishTitle] = useState("");
   const [publishDescription, setPublishDescription] = useState("");
   const [publishTags, setPublishTags] = useState("");
-  const publishPrivacy = "private" as const;
+  const publishPrivacy = "public" as const;
   const [youtubePlaylists, setYoutubePlaylists] = useState<Array<{id:string;title:string;privacyStatus:string}>>([]);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState("");
   const [loadingPlaylists, setLoadingPlaylists] = useState(false);
@@ -376,7 +376,7 @@ export default function VideoJadiPage() {
 
   async function uploadVideoNow(job: VideoJob) {
     if (!userId || !job.output_path || publishing) return;
-    const confirmed = window.confirm("Unggah video ini ke YouTube sebagai Private tanpa jadwal tayang otomatis?");
+    const confirmed = window.confirm("Unggah video ini ke YouTube sebagai Public tanpa jadwal tayang otomatis?");
     if (!confirmed) return;
     setPublishing(true); setPublishingJobId(job.id); setError(""); setNotice("");
     const title = job.title.trim();
@@ -398,7 +398,7 @@ export default function VideoJadiPage() {
     });
     if (requestError || !data?.success) setError(data?.error || requestError?.message || "Permintaan upload tidak berhasil dibuat.");
     else {
-      setNotice("Upload dikirim ke antrean. Video akan diunggah sebagai Private tanpa jadwal tayang otomatis.");
+      setNotice("Upload dikirim ke antrean. Video akan langsung berstatus Public tanpa jadwal tayang otomatis.");
       await loadPublicationHistory();
       const { data: states } = await supabase.from("youtube_publications").select("production_job_id,status,youtube_video_id").eq("user_id", userId).order("created_at", { ascending: false });
       setJobPublicationStates(states ?? []);
@@ -496,16 +496,16 @@ export default function VideoJadiPage() {
             <div className="thumbnail-actions"><button className="save-button" onClick={() => void saveThumbnail()} disabled={!file || saving}>{saving ? <Loader2 className="spin" size={16}/> : <CheckCircle2 size={16}/>} Simpan thumbnail</button><button className="delete-button" onClick={() => void removeThumbnail()} disabled={!savedPath || saving}><Trash2 size={15}/> Hapus</button></div>
             <div className="youtube-note"><Youtube size={17}/><span><b>Publikasi thumbnail</b><small>{youtubeVideoId ? "Video YouTube sudah terdeteksi. Kirim thumbnail yang tersimpan langsung ke channel." : "Thumbnail dapat dikirim setelah video ini memiliki ID video YouTube dan channel sudah terhubung."}</small></span></div>
             {youtubeVideoId && <button className="youtube-send-button" onClick={() => void sendThumbnailToYouTube()} disabled={!savedPath || !!file || publishing}>{publishing ? <Loader2 className="spin" size={16}/> : <Send size={16}/>} {publishing ? "Mengirim..." : "Kirim thumbnail ke YouTube"}</button>}
-            <div className="youtube-note"><Youtube size={17}/><span><b>Jadwalkan publikasi video</b><small>Isi metadata dan waktu tayang untuk antrean publikasi.</small></span></div>
+            <div className="youtube-note"><Youtube size={17}/><span><b>Unggah ke YouTube</b><small>Video akan langsung tersedia untuk publik setelah upload selesai.</small></span></div>
             <div className="publication-form">
               <label>Judul YouTube<input value={publishTitle} maxLength={100} readOnly aria-readonly="true"/></label>
               <label>Deskripsi<textarea value={publishDescription} rows={5} maxLength={5000} onChange={(event) => setPublishDescription(event.target.value)} placeholder="Deskripsi video YouTube"/></label>
               <label>Tag, pisahkan dengan koma<input value={publishTags} onChange={(event) => setPublishTags(event.target.value)} placeholder="ambient music, sleep, rain"/></label>
               <label>Playlist YouTube<select value={selectedPlaylistId} onChange={(event) => setSelectedPlaylistId(event.target.value)}><option value="">Jangan masukkan ke playlist</option>{youtubePlaylists.map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.title} · {playlist.privacyStatus}</option>)}</select></label>
               <button type="button" className="refresh-button" onClick={() => void loadYoutubePlaylists()} disabled={loadingPlaylists}>{loadingPlaylists ? <Loader2 className="spin" size={14}/> : <RefreshCw size={14}/>} Muat ulang playlist</button>
-              <label>Privasi saat diunggah<input value="Private · otomatis tayang sesuai jadwal" readOnly aria-readonly="true"/></label>
+              <label>Privasi saat diunggah<input value="Public · tanpa jadwal otomatis" readOnly aria-readonly="true"/></label>
               
-              <small className="publication-help">Jadwal dimulai minimal 2 hari setelah video dibuat. Maksimal 2 video per tanggal WIB: 06.00 dan 09.00. Jam ET otomatis menyesuaikan daylight saving time.</small>
+              <small className="publication-help">Upload akan langsung berstatus Public. Tidak ada jadwal tayang otomatis.</small>
               
             </div>
             <div className="youtube-note"><Youtube size={17}/><span><b>Riwayat publikasi</b><small>Status antrean dan tautan video YouTube untuk hasil render ini.</small></span></div>
@@ -513,7 +513,7 @@ export default function VideoJadiPage() {
               {loadingPublications ? <p>Memuat riwayat publikasi...</p> : publicationRows.length === 0 ? <p>Belum ada jadwal publikasi untuk video ini.</p> : publicationRows.map((item) => (
                 <div className="publication-history-row" key={item.id}>
                   <div><b>{item.title}</b><small>{item.scheduled_at ? "Jadwal: " + new Date(item.scheduled_at).toLocaleString("id-ID") : "Waktu jadwal tidak tersedia"}</small></div>
-                  <span className={"publication-status " + item.status}>{item.status === "scheduled" ? "Belum ada proses" : item.status === "upload_requested" ? "Menunggu upload" : item.status === "uploading" ? `Proses upload · ${Math.max(0, Math.min(99, Number(item.upload_progress || 0)))}%` : item.status === "uploaded_private" ? "Sudah diunggah · Private" : item.status === "uploaded_scheduled" || item.status === "published" ? "Selesai" : item.status === "failed" ? "Gagal" : item.status === "needs_review" ? "Perlu pemeriksaan manual" : item.status === "cancelled" ? "Dibatalkan" : item.status}</span>
+                  <span className={"publication-status " + item.status}>{item.status === "scheduled" ? "Belum ada proses" : item.status === "upload_requested" ? "Menunggu upload" : item.status === "uploading" ? `Proses upload · ${Math.max(0, Math.min(99, Number(item.upload_progress || 0)))}%` : item.status === "uploaded_private" ? "Sudah diunggah · Public" : item.status === "uploaded_scheduled" || item.status === "published" ? "Selesai" : item.status === "failed" ? "Gagal" : item.status === "needs_review" ? "Perlu pemeriksaan manual" : item.status === "cancelled" ? "Dibatalkan" : item.status}</span>
                   
                   {item.youtube_video_id && <a href={"https://www.youtube.com/watch?v=" + item.youtube_video_id} target="_blank" rel="noreferrer">Buka video ↗</a>}
                   {item.uploaded_at && <small>Diunggah: {new Date(item.uploaded_at).toLocaleString("id-ID")}</small>}{item.published_at && <small>Tayang: {new Date(item.published_at).toLocaleString("id-ID")}</small>}
