@@ -412,6 +412,8 @@ async function processScheduledPublication() {
 
     const youtubeStatus = {
       privacyStatus: "private",
+      selfDeclaredMadeForKids: false,
+      containsSyntheticMedia: true,
       ...(candidate.scheduled_at ? { publishAt: candidate.scheduled_at } : {}),
     };
     const metadata = {
