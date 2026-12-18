@@ -50,6 +50,10 @@ export default function AntreanRenderPage(){
    status:"queued",progress:0,worker_id:null,started_at:null,finished_at:null,error_message:null,updated_at:new Date().toISOString()
   }).eq("id",job.id).eq("user_id",user.id).eq("status","failed").is("output_path",null);
   if(updateError)setError(updateError.message);
+  else {
+   const {data:dispatchResult,error:dispatchError}=await supabase.functions.invoke("dispatch-render",{body:{job_id:job.id}});
+   if(dispatchError||!dispatchResult?.success)setError(dispatchResult?.error||dispatchError?.message||"Worker gagal dijalankan.");
+  }
   setRetryingId(null);
   await load();
  },[supabase,retryingId,load]);
