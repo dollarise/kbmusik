@@ -64,6 +64,7 @@ export default function YouTubeLivePage() {
               selected = refreshed.assets || [];
               setNotice("Video dari Video Jadi berhasil dipilih untuk siaran LIVE.");
               window.history.replaceState({}, "", window.location.pathname);
+              window.location.replace("/live");
             }
           }
         }
@@ -173,14 +174,6 @@ export default function YouTubeLivePage() {
       </aside>
       <div className="main-area"><main className="video-page">
       <header className="topbar"><div><span className="eyebrow">KBMUSIK / LIVE BROADCAST</span><h1>{isLivePage ? "LIVE" : "Video Live"}</h1></div><div className="top-actions"><span className="cloud-state">{userEmail}</span><button className="home-login-link" onClick={() => void logout()}><LogOut size={15}/> Keluar</button><div className="avatar">{userEmail.charAt(0).toUpperCase() || "E"}</div></div></header>
-      {!isLivePage && <header className="video-header">
-        <div className="video-header-title">
-          <span className="eyebrow">KBMUSIK / LIVE BROADCAST</span>
-          <h1>Video Live</h1>
-          <p>Tentukan video sumber siaran LIVE dari halaman Video Jadi di KBMusik Studio.</p>
-        </div>
-        <a className="refresh-button" href="https://kbmusik.web.id/video-jadi" target="_blank" rel="noreferrer"><ExternalLink size={15}/> Buka Video Jadi</a>
-      </header>}
       {isLivePage && <header className="video-header">
         <div className="video-header-title"><span className="eyebrow">KBMUSIK / LIVE BROADCAST</span><h1>LIVE</h1><p>Atur jadwal siaran langsung dan pantau status broadcast YouTube.</p></div>
         <button className="refresh-button" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/> Muat ulang</button>
@@ -189,15 +182,6 @@ export default function YouTubeLivePage() {
       {error && <div className="feedback error">{error}</div>}
       {notice && <div className="feedback success"><CheckCircle2 size={16}/>{notice}</div>}
 
-      {!isLivePage && <section className="youtube-connect-card" style={{ maxWidth: "none", textAlign: "left", padding: 24 }}>
-        <div className="youtube-connect-icon" style={{ marginLeft: 0 }}><Video size={28}/></div>
-        <span className="eyebrow">SUMBER VIDEO SIARAN</span>
-        <h2 style={{ marginTop: 8 }}>Pilih video dari Video Jadi</h2>
-        <p className="youtube-connect-description">Pemilihan video untuk siaran LIVE sekarang dilakukan di KBMusik Studio. Buka halaman Video Jadi, lalu tentukan video yang ingin digunakan untuk siaran LIVE. Daftar Google Drive dan pilihan video tidak lagi dikelola dari halaman ini.</p>
-        <a className="youtube-connect-button" href="https://kbmusik.web.id/video-jadi" target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 14, textDecoration: "none" }}>
-          <ExternalLink size={16}/> Buka Video Jadi
-        </a>
-      </section>}
 
       {isLivePage && <>
       <section className="youtube-connect-card" style={{ maxWidth: "none", textAlign: "left", padding: 24 }}>
