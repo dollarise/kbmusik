@@ -32,6 +32,8 @@ export default function VideoJadiPage() {
   const [notice, setNotice] = useState("");
   const [youtubeVideoId, setYoutubeVideoId] = useState("");
   const [publishing, setPublishing] = useState(false);
+  const [publishingJobId, setPublishingJobId] = useState("");
+  const [jobPublicationStates, setJobPublicationStates] = useState<Array<{production_job_id:string;status:string;youtube_video_id:string|null}>>([]);
   const [outputLink, setOutputLink] = useState("");
   const [publishTitle, setPublishTitle] = useState("");
   const [publishDescription, setPublishDescription] = useState("");
@@ -127,6 +129,19 @@ export default function VideoJadiPage() {
   }, [supabase]);
 
   useEffect(() => { if (userId) void loadYoutubePlaylists(); }, [userId, loadYoutubePlaylists]);
+
+  useEffect(() => {
+    if (!userId) { setJobPublicationStates([]); return; }
+    let active = true;
+    void supabase.from("youtube_publications").select("production_job_id,status,youtube_video_id")
+      .eq("user_id", userId).order("created_at", { ascending: false })
+      .then(({ data, error: stateError }) => {
+        if (!active) return;
+        if (stateError) setError("Status upload video gagal dimuat: " + stateError.message);
+        else setJobPublicationStates(data ?? []);
+      });
+    return () => { active = false; };
+  }, [supabase, userId, publicationRows]);
 
   const loadPublicationHistory = useCallback(async () => {
     if (!userId || !selectedJob) { setPublicationRows([]); return; }
@@ -479,6 +494,38 @@ export default function VideoJadiPage() {
   }
 
 
+  async function uploadVideoNow(job: VideoJob) {
+    if (!userId || !job.output_path || publishing) return;
+    const confirmed = window.confirm("Unggah video ini ke YouTube sekarang sebagai Private? Jika video sudah memiliki jadwal, jadwal tayangnya tetap dipertahankan. Jika belum ada jadwal, video akan tetap Private sampai diterbitkan melalui YouTube Studio.");
+    if (!confirmed) return;
+    setPublishing(true); setPublishingJobId(job.id); setError(""); setNotice("");
+    const title = job.title.trim();
+    const { data: uploadedHistory, error: historyError } = await supabase.functions.invoke("youtube-oauth", { body: { action: "list_uploaded_video_titles" } });
+    if (historyError || uploadedHistory?.error || uploadedHistory?.truncated || !Array.isArray(uploadedHistory?.titles)) {
+      setError(uploadedHistory?.error || "Riwayat unggahan YouTube belum berhasil diperiksa lengkap. Upload dibatalkan untuk mencegah judul ganda.");
+      setPublishing(false); setPublishingJobId(""); return;
+    }
+    const normalizedTitle = title.replace(/\\s+/g, " ").toLocaleLowerCase();
+    if (uploadedHistory.titles.some((value: string) => String(value || "").trim().replace(/\\s+/g, " ").toLocaleLowerCase() === normalizedTitle)) {
+      setError("Judul video ini sudah pernah diunggah ke YouTube. Upload diblokir agar tidak terjadi duplikat.");
+      setPublishing(false); setPublishingJobId(""); return;
+    }
+    const { data, error: requestError } = await supabase.functions.invoke("youtube-upload-request", {
+      body: { action: "request_immediate_upload", job_id: job.id, title,
+        description: buildYouTubeDescription(job.title),
+        tags: buildYouTubeTags(job.title).split(",").map((tag) => tag.trim()).filter(Boolean),
+        playlist_id: recommendPlaylistId(job.title, youtubePlaylists) || null },
+    });
+    if (requestError || !data?.success) setError(data?.error || requestError?.message || "Permintaan upload tidak berhasil dibuat.");
+    else {
+      setNotice(data.reused_schedule ? "Upload dikirim ke Railway. Jadwal tayang video ini tetap dipertahankan." : "Upload dikirim ke Railway. Video akan tersimpan Private di YouTube sampai diterbitkan melalui YouTube Studio.");
+      await loadPublicationHistory();
+      const { data: states } = await supabase.from("youtube_publications").select("production_job_id,status,youtube_video_id").eq("user_id", userId).order("created_at", { ascending: false });
+      setJobPublicationStates(states ?? []);
+    }
+    setPublishing(false); setPublishingJobId("");
+  }
+
   async function uploadScheduledPublication(publicationId: string) {
     if (!userId || !publicationId || publishing) return;
     const confirmed = window.confirm("Unggah video ini ke YouTube sekarang sebagai Private, lalu biarkan YouTube menayangkannya pada jadwal yang sudah tersimpan?");
@@ -556,13 +603,25 @@ export default function VideoJadiPage() {
         <div className="video-layout">
           <section className="video-list-card">
             <div className="card-heading"><div><h2>Daftar video</h2><p>{jobs.length} video selesai</p></div><span className="count-pill">{jobs.length}</span></div>
-            <div className="video-list">{jobs.map((job) => <button key={job.id} className={job.id === selectedId ? "video-row active" : "video-row"} onClick={() => setSelectedId(job.id)}><span className="video-row-icon"><Youtube size={17}/></span><span className="video-row-copy"><b>{job.title}</b><small>{new Date(job.created_at).toLocaleString("id-ID")}</small></span><span className="done-dot"/></button>)}</div>
+            <div className="video-list">{jobs.map((job) => {
+              const publication = jobPublicationStates.find((item) => item.production_job_id === job.id);
+              const uploaded = Boolean(publication?.youtube_video_id) || ["uploaded_scheduled", "uploaded_private", "published"].includes(publication?.status || "");
+              const inProgress = ["upload_requested", "uploading"].includes(publication?.status || "");
+              return <div className="video-row-wrap" key={job.id}>
+                <button className={job.id === selectedId ? "video-row active" : "video-row"} onClick={() => setSelectedId(job.id)}>
+                  <span className="video-row-icon"><Youtube size={17}/></span><span className="video-row-copy"><b>{job.title}</b><small>{new Date(job.created_at).toLocaleString("id-ID")}</small></span><span className="done-dot"/>
+                </button>
+                <button className="video-row-upload" type="button" onClick={() => void uploadVideoNow(job)} disabled={uploaded || inProgress || publishing || !job.output_path}>
+                  {publishingJobId === job.id ? <Loader2 className="spin" size={13}/> : uploaded ? <CheckCircle2 size={13}/> : inProgress ? <Loader2 className="spin" size={13}/> : <Send size={13}/>}
+                  {uploaded ? "Sudah diunggah" : inProgress ? "Diproses" : publishingJobId === job.id ? "Mengirim..." : "Upload sekarang"}
+                </button>
+              </div>;
+            })}</div>
           </section>
 
           <section className="thumbnail-card">
             <div className="card-heading"><div><h2>Thumbnail YouTube</h2><p>{selectedJob?.title}</p></div><span className="ratio-pill">16:9</span></div>
             {outputLink && <p className="drive-output-link"><a href={outputLink} target="_blank" rel="noreferrer">Buka video hasil render di Google Drive ↗</a></p>}
-            {publicationRows.filter((item) => item.status === "scheduled" && item.scheduled_at && new Date(item.scheduled_at).getTime() > Date.now()).map((item) => <button key={"upload-"+item.id} className="youtube-send-button" type="button" onClick={() => void uploadScheduledPublication(item.id)} disabled={publishing}>{publishing ? <Loader2 className="spin" size={14}/> : <Send size={14}/>} Upload ke YouTube sekarang</button>)}
             {selectedJob?.output_path && <button className="youtube-send-button" type="button" onClick={() => void addToLiveLibrary()} disabled={addingToLive}>{addingToLive ? <Loader2 className="spin" size={16}/> : <RadioTower size={16}/>} {addingToLive ? "Menambahkan..." : "Jadikan Video Live"}</button>}
             {selectedJob?.output_path && youtubeVideoId && <button className="delete-button" onClick={() => void deletePublishedOutput()} disabled={deletingOutput}>{deletingOutput ? <Loader2 className="spin" size={15}/> : <Trash2 size={15}/>} {deletingOutput ? "Menghapus file..." : "Hapus MP4 dari Google Drive"}</button>}
             <div className="thumbnail-preview">
