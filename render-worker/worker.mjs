@@ -67,7 +67,10 @@ async function downloadAsset(userId, fileId, destination) {
 
 async function updateJob(id, values) {
   const { error } = await supabase.from("production_jobs").update({ ...values, updated_at: new Date().toISOString() }).eq("id", id);
-  if (erfunction buildThumbnailCaption(title) {
+  if (error) throw error;
+}
+
+function buildThumbnailCaption(title) {
   const value = String(title || "").toLowerCase();
   const rules = [
     [/fireplace|fire place|fire|firewood|hearth|cozy cabin/, "COZY FIREPLACE GLOW"],
@@ -107,8 +110,25 @@ async function createVideoThumbnail(job, videoPath, dir, durationSeconds) {
 
   const caption = buildThumbnailCaption(job.title);
   await writeFile(captionPath, caption, "utf8");
+  // Measure the extracted frame so the caption treatment responds to the actual image.
+  const statsPath = path.join(dir, "thumbnail-stats.txt");
+  await runFfmpeg([
+    "-hide_banner", "-y", "-i", thumbnailBasePath,
+    "-vf", "signalstats,metadata=print:file=" + statsPath,
+    "-frames:v", "1", "-f", "null", "-",
+  ]);
+  const statsText = await readFile(statsPath, "utf8").catch(() => "");
+  const averageMatch = /lavfi\\.signalstats\\.YAVG=([0-9.]+)/.exec(statsText);
+  const averageLuma = averageMatch ? Number(averageMatch[1]) : 80;
+  const isBrightFrame = averageLuma >= 105;
+
   const fontPath = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
-  const overlayFilter = `drawtext=fontfile=${fontPath}:textfile=${captionPath}:fontcolor=white:fontsize=42:borderw=2:bordercolor=black@0.8:box=1:boxcolor=black@0.52:boxborderw=18:x=64:y=h-th-64`;
+  // Keep bold white type. Dark frames get a clean shadow/outline; bright frames get
+  // a restrained translucent backing so the text remains readable without a fixed box.
+  const readability = isBrightFrame
+    ? "borderw=3:bordercolor=black@0.9:box=1:boxcolor=black@0.30:boxborderw=14"
+    : "borderw=3:bordercolor=black@0.85:shadowx=2:shadowy=2:shadowcolor=black@0.75";
+  const overlayFilter = `drawtext=fontfile=${fontPath}:textfile=${captionPath}:fontcolor=white:fontsize=42:${readability}:x=64:y=h-th-64`;
   await runFfmpeg([
     "-hide_banner", "-y", "-i", thumbnailBasePath,
     "-vf", overlayFilter, "-frames:v", "1", "-q:v", "4", thumbnailPath,
@@ -158,8 +178,6 @@ async function createVideoThumbnail(job, videoPath, dir, durationSeconds) {
   });
   if (assetError) console.error("Thumbnail saved but media asset index failed:", assetError.message);
   console.log(`Created themed thumbnail for ${job.id} at ${seekSeconds}s with caption "${caption}" (${imageSize} bytes).`);
-}
-geSize} bytes).`);
 }
 
 async function processJob(job) {
