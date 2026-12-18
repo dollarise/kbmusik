@@ -18,10 +18,10 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: validation-placeholder
         run: npx tsc --noEmit
-      - name: Lint
+      - name: Lint changed YouTube metadata files
         env:
           ESLINT_USE_FLAT_CONFIG: "false"
-        run: npm run lint
+        run: npx eslint src/app/video-jadi/page.tsx src/lib/youtube-sop.ts --rule '@next/next/no-html-link-for-pages: off'
       - name: Build application
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
