@@ -16,6 +16,22 @@ const supabase = createClient(url, key, { auth: { persistSession: false, autoRef
 const workerId = process.env.WORKER_ID || `kbmusik-${crypto.randomUUID().slice(0,8)}`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function normalizeYouTubeTags(input) {
+  const source = Array.isArray(input) ? input : String(input || "").split(",");
+  const tags = [];
+  const seen = new Set();
+  for (const value of source) {
+    const tag = String(value || "").trim().replace(/\\s+/g, " ");
+    const key = tag.toLocaleLowerCase();
+    if (!tag || seen.has(key)) continue;
+    const nextLength = tags.join(", ").length + tag.length + (tags.length ? 2 : 0);
+    if (nextLength > 500) continue;
+    tags.push(tag);
+    seen.add(key);
+  }
+  return tags;
+}
+
 async function runFfmpeg(args, onProgress) {
   await new Promise((resolve, reject) => {
     const child = spawn("ffmpeg", args, { stdio: ["ignore", "pipe", "pipe"] });
@@ -261,10 +277,10 @@ async function processScheduledPublication() {
       snippet: {
         title: String(candidate.title || job.title || "KBMusik").slice(0, 100),
         description: String(candidate.description || "").slice(0, 5000),
-        tags: Array.isArray(candidate.tags) ? candidate.tags.slice(0, 500) : [],
+        tags: normalizeYouTubeTags(candidate.tags),
         categoryId: "10",
       },
-      status: { privacyStatus: candidate.privacy_status || "private" },
+      status: { privacyStatus: "public" },
     };
     let uploadUrl = savedSession?.session_url || null;
     let uploadedVideo = null;
