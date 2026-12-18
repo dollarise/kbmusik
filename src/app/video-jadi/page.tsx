@@ -322,7 +322,14 @@ export default function VideoJadiPage() {
     for (const tag of publishTags.split(",").map((value) => value.trim()).filter(Boolean)) {
       if (!tags.includes(tag) && tags.join(", ").length + tag.length + (tags.length ? 2 : 0) <= 500) tags.push(tag);
     }
-    const freshOptions = buildScheduleOptions(selectedJob.created_at, allPublications);
+    const { data: reservedRows, error: reservedError } = await supabase.from("youtube_publications")
+      .select("scheduled_at,status").eq("user_id", userId);
+    if (reservedError) {
+      setError("Slot jadwal gagal diperiksa: " + reservedError.message);
+      setSavingPublication(false);
+      return;
+    }
+    const freshOptions = buildScheduleOptions(selectedJob.created_at, reservedRows ?? []);
     if (!freshOptions.some((option) => option.value === scheduledDate.toISOString())) {
       setError("Slot jadwal sudah terisi atau tidak sesuai aturan H+2. Pilih slot WIB 06.00 atau 09.00 yang masih tersedia.");
       setSavingPublication(false);
@@ -424,8 +431,9 @@ export default function VideoJadiPage() {
               <label>Tag, pisahkan dengan koma<input value={publishTags} onChange={(event) => setPublishTags(event.target.value)} placeholder="ambient music, sleep, rain"/></label>
               <label>Playlist YouTube<select value={selectedPlaylistId} onChange={(event) => setSelectedPlaylistId(event.target.value)}><option value="">Jangan masukkan ke playlist</option>{youtubePlaylists.map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.title} · {playlist.privacyStatus}</option>)}</select></label>
               <button type="button" className="refresh-button" onClick={() => void loadYoutubePlaylists()} disabled={loadingPlaylists}>{loadingPlaylists ? <Loader2 className="spin" size={14}/> : <RefreshCw size={14}/>} Muat ulang playlist</button>
-              <label>Privasi<select value={publishPrivacy} onChange={(event) => setPublishPrivacy(event.target.value as "private" | "unlisted" | "public")}><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select></label>
-              <label>Waktu tayang (zona waktu perangkat)<input type="datetime-local" value={publishAt} onChange={(event) => setPublishAt(event.target.value)}/></label>
+              <label>Privasi<input value={publishPrivacy === "public" ? "Public" : "Public"} readOnly aria-readonly="true"/></label>
+              <label>Waktu tayang (Eastern Time / WIB)<select value={publishAt} onChange={(event) => setPublishAt(event.target.value)}><option value="">Pilih slot yang tersedia</option>{scheduleOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+              <small className="publication-help">Jadwal dimulai minimal 2 hari setelah video dibuat. Maksimal 2 video per tanggal WIB: 06.00 dan 09.00. Jam ET otomatis menyesuaikan daylight saving time.</small>
               <button className="youtube-send-button" onClick={() => void scheduleYouTubePublication()} disabled={!selectedJob?.output_path || !publishTitle.trim() || !publishAt || savingPublication}>{savingPublication ? <Loader2 className="spin" size={16}/> : <Send size={16}/>} Simpan jadwal publikasi</button>
             </div>
             <div className="youtube-note"><Youtube size={17}/><span><b>Riwayat publikasi</b><small>Status antrean dan tautan video YouTube untuk hasil render ini.</small></span></div>
