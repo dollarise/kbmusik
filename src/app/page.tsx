@@ -189,18 +189,6 @@ export default function Home() {
         if (thumbnailPath) await supabase.storage.from("kbmusik-thumbnails").remove([thumbnailPath]);
         throw error;
       }
-      if (thumbnail && thumbnailPath) {
-        const { error: thumbnailAssetError } = await supabase.from("media_assets").insert({
-          user_id: user.id, asset_type: "thumbnail", name: title.trim() + " thumbnail",
-          storage_path: thumbnailPath, mime_type: thumbnail.type, size_bytes: thumbnail.size,
-          metadata: { production_job_id: createdJob.id, source: "studio-upload" },
-        });
-        if (thumbnailAssetError) {
-          await supabase.storage.from("kbmusik-thumbnails").remove([thumbnailPath]);
-          await supabase.from("production_jobs").update({ thumbnail_path: null }).eq("id", createdJob.id).eq("user_id", user.id);
-          throw new Error("Thumbnail gagal dicatat: " + thumbnailAssetError.message);
-        }
-      }
       await loadWorkspace(user.id);
       const { data: dispatchResult, error: dispatchError } = await supabase.functions.invoke("dispatch-render", {
         body: { job_id: createdJob.id },
@@ -219,7 +207,7 @@ export default function Home() {
       if (audioRef.current) audioRef.current.value = "";
       if (videoRef.current) videoRef.current.value = "";
     } catch (error) {
-      setMessage({ type: "error", text: error instanceof Error ? error.message : "Produksi gagal dibuat." });
+      setMessage({ type: "error", text: error instanceof Error ? error.message : (typeof error === "object" && error !== null && "message" in error ? String((error as { message: unknown }).message) : "Produksi gagal dibuat.") });
     } finally {
       setCreating(false);
     }
