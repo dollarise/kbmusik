@@ -36,13 +36,6 @@ export default function Home() {
 
   const supabase = createClient();
 
-  // Isolasi subdomain LIVE: jangan tampilkan Studio produksi pada host LIVE.
-  useEffect(() => {
-    if (window.location.hostname === "live.kbmusik.web.id") {
-      window.location.replace("/login");
-    }
-  }, []);
-
   async function loadWorkspace(userId: string) {
     const { data } = await supabase.from("production_jobs").select("status").eq("user_id", userId);
     const jobs = data ?? [];
