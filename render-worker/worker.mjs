@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, rm, stat, readFile, writeFile } from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
@@ -67,7 +67,23 @@ async function downloadAsset(userId, fileId, destination) {
 
 async function updateJob(id, values) {
   const { error } = await supabase.from("production_jobs").update({ ...values, updated_at: new Date().toISOString() }).eq("id", id);
-  if (error) throw error;
+  if (erfunction buildThumbnailCaption(title) {
+  const value = String(title || "").toLowerCase();
+  const rules = [
+    [/fireplace|fire place|fire|firewood|hearth|cozy cabin/, "COZY FIREPLACE GLOW"],
+    [/rain|storm|thunder|window|rainfall|drizzle/, "PEACEFUL RAIN SOUNDS"],
+    [/forest|pine|woods|woodland|nature|lake/, "QUIET FOREST ESCAPE"],
+    [/ocean|sea|shore|beach|coast|wave/, "CALM OCEAN WAVES"],
+    [/night|moon|moonlight|midnight|stars|starlight/, "PEACEFUL NIGHT AMBIENCE"],
+    [/sleep|deep rest|dream/, "DEEP SLEEP & RELAXATION"],
+    [/piano|keys|keyboard/, "SOFT PIANO AMBIENCE"],
+    [/morning|sunrise|dawn|sunlight/, "GENTLE MORNING PEACE"],
+    [/snow|winter|frost|icy/, "WINTER PEACE & QUIET"],
+    [/cafe|coffee|café/, "COZY CAFE AMBIENCE"],
+    [/meditation|mindful|zen/, "MEDITATION & INNER PEACE"],
+  ];
+  for (const [pattern, caption] of rules) if (pattern.test(value)) return caption;
+  return "PEACEFUL AMBIENCE";
 }
 
 async function createVideoThumbnail(job, videoPath, dir, durationSeconds) {
@@ -79,29 +95,42 @@ async function createVideoThumbnail(job, videoPath, dir, durationSeconds) {
     return;
   }
 
+  const thumbnailBasePath = path.join(dir, "thumbnail-base.jpg");
   const thumbnailPath = path.join(dir, "thumbnail.jpg");
+  const captionPath = path.join(dir, "thumbnail-caption.txt");
   const seekSeconds = Math.min(2, Math.max(0, durationSeconds - 0.1));
   await runFfmpeg([
     "-hide_banner", "-y", "-ss", String(seekSeconds), "-i", videoPath,
     "-frames:v", "1", "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720",
-    "-q:v", "4", "-f", "image2", thumbnailPath,
+    "-q:v", "4", "-f", "image2", thumbnailBasePath,
   ]);
+
+  const caption = buildThumbnailCaption(job.title);
+  await writeFile(captionPath, caption, "utf8");
+  const fontPath = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
+  const overlayFilter = `drawtext=fontfile=${fontPath}:textfile=${captionPath}:fontcolor=white:fontsize=42:borderw=2:bordercolor=black@0.8:box=1:boxcolor=black@0.52:boxborderw=18:x=64:y=h-th-64`;
+  await runFfmpeg([
+    "-hide_banner", "-y", "-i", thumbnailBasePath,
+    "-vf", overlayFilter, "-frames:v", "1", "-q:v", "4", thumbnailPath,
+  ]);
+
   let imageSize = (await stat(thumbnailPath)).size;
   if (!imageSize) throw new Error("FFmpeg menghasilkan thumbnail kosong.");
   if (imageSize > 2 * 1024 * 1024) {
     await runFfmpeg([
-      "-hide_banner", "-y", "-ss", String(seekSeconds), "-i", videoPath,
-      "-frames:v", "1", "-vf", "scale=960:540:force_original_aspect_ratio=increase,crop=960:540",
-      "-q:v", "6", "-f", "image2", thumbnailPath,
+      "-hide_banner", "-y", "-i", thumbnailBasePath,
+      "-vf", overlayFilter.replace("fontsize=42", "fontsize=34"),
+      "-frames:v", "1", "-q:v", "6", thumbnailPath,
     ]);
     imageSize = (await stat(thumbnailPath)).size;
   }
   if (imageSize > 2 * 1024 * 1024) throw new Error("Thumbnail hasil ekstraksi melebihi batas 2 MB.");
 
   const storagePath = `${job.user_id}/${job.id}/thumbnail.jpg`;
+  const thumbnailBuffer = await readFile(thumbnailPath);
   const { error: uploadError } = await supabase.storage.from("kbmusik-thumbnails").upload(
     storagePath,
-    createReadStream(thumbnailPath),
+    thumbnailBuffer,
     { upsert: true, contentType: "image/jpeg", cacheControl: "3600" },
   );
   if (uploadError) throw uploadError;
@@ -125,10 +154,12 @@ async function createVideoThumbnail(job, videoPath, dir, durationSeconds) {
     storage_path: storagePath,
     mime_type: "image/jpeg",
     size_bytes: imageSize,
-    metadata: { production_job_id: job.id, source: "render-worker-frame-extraction", seek_seconds: seekSeconds },
+    metadata: { production_job_id: job.id, source: "render-worker-frame-2s-themed-text", seek_seconds: seekSeconds, caption },
   });
   if (assetError) console.error("Thumbnail saved but media asset index failed:", assetError.message);
-  console.log(`Extracted video thumbnail for ${job.id} at ${seekSeconds}s (${imageSize} bytes).`);
+  console.log(`Created themed thumbnail for ${job.id} at ${seekSeconds}s with caption "${caption}" (${imageSize} bytes).`);
+}
+geSize} bytes).`);
 }
 
 async function processJob(job) {
