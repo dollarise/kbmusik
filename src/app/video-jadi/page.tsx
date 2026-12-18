@@ -43,7 +43,7 @@ export default function VideoJadiPage() {
   const [youtubePlaylists, setYoutubePlaylists] = useState<Array<{id:string;title:string;privacyStatus:string}>>([]);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState("");
   const [loadingPlaylists, setLoadingPlaylists] = useState(false);
-  const [publicationRows, setPublicationRows] = useState<Array<{id:string;title:string;status:string;uploaded_at:string|null;upload_progress:number;youtube_video_id:string|null;last_error:string|null}>>([]);
+  const [publicationRows, setPublicationRows] = useState<Array<{id:string;title:string;status:string;uploaded_at:string|null;upload_progress:number;youtube_video_id:string|null;last_error:string|null;scheduled_at:string|null;privacy_status:string}>>([]);
   const [loadingPublications, setLoadingPublications] = useState(false);
   const [deletingOutput, setDeletingOutput] = useState(false);
   const [addingToLive, setAddingToLive] = useState(false);
@@ -124,7 +124,7 @@ export default function VideoJadiPage() {
     if (!userId || !selectedJob) { setPublicationRows([]); return; }
     setLoadingPublications(true);
     const { data, error: historyError } = await supabase.from("youtube_publications")
-      .select("id,title,status,uploaded_at,upload_progress,youtube_video_id,last_error")
+      .select("id,title,status,uploaded_at,upload_progress,youtube_video_id,last_error,scheduled_at,privacy_status")
       .eq("user_id", userId).eq("production_job_id", selectedJob.id)
       .order("created_at", { ascending: false });
     if (historyError) setError("Riwayat publikasi gagal dimuat: " + historyError.message);
@@ -521,6 +521,8 @@ export default function VideoJadiPage() {
                   <span className={"publication-status " + item.status}>{item.status === "upload_requested" ? "Menunggu upload" : item.status === "uploading" ? `Proses upload · ${Math.max(0, Math.min(99, Number(item.upload_progress || 0)))}%` : item.status === "published" ? "Sudah diunggah · Public" : item.status === "failed" ? "Gagal" : item.status === "needs_review" ? "Perlu pemeriksaan manual" : item.status === "cancelled" ? "Dibatalkan" : item.status}</span>
                   
                   {item.youtube_video_id && <a href={"https://www.youtube.com/watch?v=" + item.youtube_video_id} target="_blank" rel="noreferrer">Buka video ↗</a>}
+                  {item.scheduled_at && <small>Jam tayang: {new Date(item.scheduled_at).toLocaleString("id-ID", { dateStyle: "full", timeStyle: "short", timeZone: "Asia/Jakarta" })} WIB</small>}
+                  <small>Privasi: {item.privacy_status === "public" ? "Public" : item.privacy_status === "unlisted" ? "Unlisted" : "Private"}</small>
                   {item.uploaded_at && <small>Diunggah: {new Date(item.uploaded_at).toLocaleString("id-ID")}</small>}
                   {item.last_error && <small className="publication-error">{item.last_error}</small>}
                 </div>
