@@ -105,7 +105,7 @@ export function recommendPlaylistId(title: string, playlists: Array<{ id: string
     meditation: /meditation|peaceful ambient/i,
     sleep: /deep sleep/i,
   };
-  return playlists.find((playlist) => patterns[theme].test(playlist.title))?.id || "";
+  return playlists.find((playlist) => patterns[theme].test(playlist.title))?.id || playlists.find((playlist) => /peaceful ambient/i.test(playlist.title))?.id || "";
 }
 
 export function buildScheduleOptions(createdAt: string, publications: PublicationSlot[], now = new Date()): ScheduleOption[] {
