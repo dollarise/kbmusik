@@ -76,7 +76,7 @@ async function createAndSaveThumbnail(job, renderedVideo, directory, durationSec
     const filter = `scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,drawtext=fontfile=${fontPath}:textfile=${overlayPath}:fontcolor=white:fontsize=58:borderw=3:bordercolor=black@0.85:x=(w-text_w)/2:y=h-text_h-72:box=1:boxcolor=black@0.32:boxborderw=24`;
     await runFfmpeg([
       "-hide_banner", "-y", "-ss", String(seekSeconds), "-i", renderedVideo,
-      "-frames:v", "1", "-vf", filter, "-q:v", "3", thumbnailPath,
+      "-t", "4", "-frames:v", "1", "-vf", filter.replace("scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,thumbnail=60"), "-q:v", "3", thumbnailPath,
     ]);
     const image = await readFile(thumbnailPath);
     if (!image.length || image.length > 2 * 1024 * 1024) {
