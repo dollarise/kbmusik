@@ -1,5 +1,192 @@
-import { redirect } from "next/navigation";
+"use client";
 
-export default function Home() {
-  redirect("/live");
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowLeft, CalendarClock, CheckCircle2, ExternalLink, Loader2, RadioTower, RefreshCw, Square, Video } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+
+type Asset = { id: string; name: string; asset_type: string; mime_type: string; duration_seconds: number | null };
+type Session = {
+  id: string; source_asset_id: string; title: string; description: string;
+  scheduled_start_at: string; privacy_status: string; status: string;
+  youtube_broadcast_id: string | null; watch_url: string | null; last_error: string | null;
+};
+
+const statusLabel: Record<string, string> = {
+  draft: "Siap dijadwalkan", preparing: "Menyiapkan", scheduled: "Terjadwal",
+  starting: "Memulai", live: "Sedang LIVE", ended: "Selesai", failed: "Gagal", cancelled: "Dibatalkan",
+};
+
+export default function YouTubeLivePage() {
+  const supabase = useMemo(() => createClient(), []);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [driveNotice, setDriveNotice] = useState("");
+  const [notice, setNotice] = useState("");
+  const [assetId, setAssetId] = useState("");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [scheduledAt, setScheduledAt] = useState("");
+  const [privacy, setPrivacy] = useState("private");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    const { data, error: invokeError } = await supabase.functions.invoke("youtube-live", { body: { action: "list" } });
+    if (invokeError || data?.error) setError(data?.error || invokeError?.message || "Gagal memuat data LIVE.");
+    else {
+      setAssets(data.assets || []);
+      setSessions(data.sessions || []);
+      setDriveNotice(data.drive_notice || "");
+      if (!assetId && data.assets?.length) setAssetId(data.assets[0].id);
+    }
+    setLoading(false);
+  }, [supabase, assetId]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function prepare() {
+    setBusy("prepare"); setError(""); setNotice("");
+    if (!assetId || !title.trim() || !scheduledAt) {
+      setError("Pilih video, isi judul, dan tentukan waktu mulai LIVE.");
+      setBusy(""); return;
+    }
+    const start = new Date(scheduledAt);
+    if (!Number.isFinite(start.getTime()) || start.getTime() < Date.now() + 5 * 60 * 1000) {
+      setError("Jadwalkan minimal 5 menit dari sekarang.");
+      setBusy(""); return;
+    }
+    const { data, error: invokeError } = await supabase.functions.invoke("youtube-live", {
+      body: { action: "prepare", asset_id: assetId, title: title.trim(), description, scheduled_start_at: start.toISOString(), privacy_status: privacy },
+    });
+    if (invokeError || data?.error) setError(data?.error || invokeError?.message || "Gagal menyiapkan broadcast YouTube.");
+    else {
+      setNotice("Broadcast dan stream YouTube berhasil dibuat. Langkah berikutnya: jadwalkan pengiriman melalui Railway.");
+      setTitle(""); setDescription(""); setScheduledAt("");
+      await load();
+    }
+    setBusy("");
+  }
+
+  async function schedule(sessionId: string) {
+    setBusy(sessionId); setError(""); setNotice("");
+    const { data, error: invokeError } = await supabase.functions.invoke("youtube-live", { body: { action: "schedule", session_id: sessionId } });
+    if (invokeError || data?.error) setError(data?.error || invokeError?.message || "Gagal menjadwalkan LIVE.");
+    else { setNotice(data.message || "LIVE berhasil dijadwalkan."); await load(); }
+    setBusy("");
+  }
+
+  async function stop(sessionId: string) {
+    if (!window.confirm("Hentikan jadwal atau siaran LIVE ini?")) return;
+    setBusy(sessionId); setError(""); setNotice("");
+    const { data, error: invokeError } = await supabase.functions.invoke("youtube-live", { body: { action: "stop", session_id: sessionId } });
+    if (invokeError || data?.error) setError(data?.error || invokeError?.message || "Gagal menghentikan LIVE.");
+    else { setNotice(data.message || "LIVE dihentikan."); await load(); }
+    setBusy("");
+  }
+
+  return (
+    <main className="video-page">
+      <header className="video-header">
+        <a href="/" className="back-link"><ArrowLeft size={16}/> Workspace</a>
+        <div className="video-header-title">
+          <span className="eyebrow">KBMUSIK / LIVE BROADCAST</span>
+          <h1>Video Live</h1>
+          <p>Daftar video Google Drive yang tersedia untuk digunakan sebagai sumber siaran LIVE.</p>
+        </div>
+        <button className="refresh-button" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/> Muat ulang</button>
+      </header>
+
+      {error && <div className="feedback error">{error}</div>}
+      {driveNotice && <div className="feedback error">{driveNotice}</div>}
+      {notice && <div className="feedback success"><CheckCircle2 size={16}/>{notice}</div>}
+
+      <section className="youtube-publications-panel" style={{ maxWidth: "none", marginBottom: 16 }}>
+        <div className="card-heading">
+          <div><h2>Video yang tersedia untuk LIVE</h2><p>{assets.length} video ditemukan di folder YouTube Google Drive.</p></div>
+          <span className="count-pill">{assets.length}</span>
+        </div>
+        {loading ? <p style={{ color: "var(--muted)", fontSize: 11 }}>Memuat daftar video...</p> :
+          assets.length === 0 ? <p style={{ color: "var(--muted)", fontSize: 11 }}>Belum ada video. Masukkan video yang akan digunakan untuk LIVE ke folder YouTube di Google Drive.</p> :
+          <div style={{ display: "grid", gap: 8 }}>
+            {assets.map((asset) => (
+              <button key={asset.id} type="button" onClick={() => setAssetId(asset.id)}
+                style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", padding: 13, borderRadius: 8, border: assetId === asset.id ? "1px solid #83b7a8" : "1px solid #293744", background: assetId === asset.id ? "#1b2d2b" : "#0f151d", color: "#edf2f7", cursor: "pointer" }}>
+                <Video size={18} color="#a9d3c8"/>
+                <span style={{ flex: 1, minWidth: 0, fontSize: 11, overflowWrap: "anywhere" }}>{asset.name}</span>
+                <span style={{ fontSize: 10, color: assetId === asset.id ? "#b8d9cf" : "#8492a3" }}>{assetId === asset.id ? "Dipilih" : "Pilih video"}</span>
+              </button>
+            ))}
+          </div>
+        }
+      </section>
+
+      <section className="youtube-connect-card" style={{ maxWidth: "none", textAlign: "left", padding: 24 }}>
+        <div className="youtube-connect-icon" style={{ marginLeft: 0 }}><RadioTower size={28}/></div>
+        <span className="eyebrow">SIARAN BARU</span>
+        <h2 style={{ marginTop: 8 }}>Buat jadwal YouTube LIVE</h2>
+        <p className="youtube-connect-description">Pilih video yang sudah tersimpan di Google Drive. KBMusik akan membuat broadcast dan stream YouTube, lalu Railway khusus LIVE mengirim video pada waktu yang ditentukan.</p>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 14, marginTop: 18 }}>
+          <label className="form-field"><span>Video sumber</span>
+            <select value={assetId} onChange={(e) => setAssetId(e.target.value)} disabled={loading || !assets.length}>
+              {!assets.length && <option value="">Belum ada video tersedia</option>}
+              {assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
+            </select>
+          </label>
+          <label className="form-field"><span>Judul LIVE</span>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={100} placeholder="Contoh: Christmas Eve — Peaceful Piano" />
+          </label>
+          <label className="form-field"><span>Waktu mulai (zona waktu perangkat)</span>
+            <input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} />
+          </label>
+          <label className="form-field"><span>Privasi siaran</span>
+            <select value={privacy} onChange={(e) => setPrivacy(e.target.value)}>
+              <option value="private">Private — uji coba</option>
+              <option value="unlisted">Unlisted</option>
+              <option value="public">Public</option>
+            </select>
+          </label>
+        </div>
+        <label className="form-field" style={{ display: "block", marginTop: 14 }}><span>Deskripsi (opsional)</span>
+          <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={5000} placeholder="Deskripsi siaran LIVE..." />
+        </label>
+        <button className="youtube-connect-button" style={{ marginTop: 16 }} onClick={() => void prepare()} disabled={busy !== "" || loading || !assets.length || !title.trim() || !scheduledAt}>
+          {busy === "prepare" ? <Loader2 className="spin" size={16}/> : <Video size={16}/>} Siapkan broadcast YouTube
+        </button>
+        <p className="youtube-connect-description" style={{ marginTop: 12 }}>Langkah ini membuat broadcast terjadwal di YouTube, tetapi belum memulai streaming. Kunci stream disimpan terenkripsi dan tidak ditampilkan di browser.</p>
+      </section>
+
+      <div className="section-heading" style={{ marginTop: 24 }}>
+        <div><h3>Jadwal dan riwayat LIVE</h3><p>Setiap siaran dibuat terpisah dan dapat memiliki waktu mulai sendiri.</p></div>
+        <span className="step-tag">LIVE QUEUE</span>
+      </div>
+
+      {loading ? <div className="empty-state"><Loader2 className="spin" size={22}/> Memuat sesi LIVE...</div> :
+        sessions.length === 0 ? <div className="empty-state">Belum ada sesi YouTube LIVE.</div> :
+        <div style={{ display: "grid", gap: 12 }}>
+          {sessions.map((session) => (
+            <section key={session.id} className="youtube-publications-panel" style={{ padding: 18 }}>
+              <div className="card-heading">
+                <div><h2>{session.title}</h2><p>{new Date(session.scheduled_start_at).toLocaleString()} · {statusLabel[session.status] || session.status}</p></div>
+                <span className="step-tag">{session.privacy_status.toUpperCase()}</span>
+              </div>
+              {session.last_error && <p className="feedback error">{session.last_error}</p>}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 14 }}>
+                {session.watch_url && <a className="refresh-button" href={session.watch_url} target="_blank" rel="noreferrer"><ExternalLink size={14}/> Buka YouTube</a>}
+                {["draft", "failed"].includes(session.status) && <button className="youtube-connect-button" onClick={() => void schedule(session.id)} disabled={busy !== ""}>{busy === session.id ? <Loader2 className="spin" size={15}/> : <CalendarClock size={15}/>} Jadwalkan otomatis</button>}
+                {["scheduled", "starting", "live"].includes(session.status) && <button className="refresh-button" onClick={() => void stop(session.id)} disabled={busy !== ""}><Square size={14}/> Hentikan LIVE</button>}
+              </div>
+            </section>
+          ))}
+        </div>
+      }
+
+      <section className="youtube-publications-panel" style={{ marginTop: 16 }}>
+        <div className="card-heading"><div><h2>Pemisahan layanan</h2><p>Railway hanya menjalankan transport YouTube LIVE.</p></div></div>
+        <p style={{ color: "var(--muted)", fontSize: 11, lineHeight: 1.7, marginBottom: 0 }}>Fitur ini tidak menggunakan worker render, antrean produksi, atau publikasi video biasa. Video sumber dibaca dari Google Drive dan dikirim langsung ke endpoint ingest YouTube.</p>
+      </section>
+    </main>
+  );
 }
