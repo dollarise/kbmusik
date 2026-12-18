@@ -118,7 +118,7 @@ async function createVideoThumbnail(job, videoPath, dir, durationSeconds) {
     "-frames:v", "1", "-f", "null", "-",
   ]);
   const statsText = await readFile(statsPath, "utf8").catch(() => "");
-  const averageMatch = /lavfi\\.signalstats\\.YAVG=([0-9.]+)/.exec(statsText);
+  const averageMatch = /lavfi\.signalstats\.YAVG=([0-9.]+)/.exec(statsText);
   const averageLuma = averageMatch ? Number(averageMatch[1]) : 80;
   const isBrightFrame = averageLuma >= 105;
 
