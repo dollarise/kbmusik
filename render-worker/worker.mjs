@@ -411,7 +411,7 @@ async function processScheduledPublication() {
     }
 
     const youtubeStatus = {
-      privacyStatus: "private",
+      privacyStatus: "public",
       selfDeclaredMadeForKids: false,
       containsSyntheticMedia: true,
     };
@@ -536,13 +536,13 @@ async function processScheduledPublication() {
       }
     }
     const { error: finishError } = await supabase.from("youtube_publications").update({
-      status: "uploaded_private",
+      status: "published",
       youtube_video_id: videoId, uploaded_at: new Date().toISOString(),
       updated_at: new Date().toISOString(), last_error: playlistWarning,
     }).eq("id", candidate.id);
     if (finishError) throw finishError;
     await supabase.from("youtube_upload_sessions").delete().eq("publication_id", candidate.id);
-    console.log(`Uploaded scheduled YouTube video ${videoId} for publication ${candidate.id}; public release at ${candidate.scheduled_at}`);
+    console.log(`Uploaded public YouTube video ${videoId} for publication ${candidate.id}.`);
   } catch (error) {
     const message = String(error?.message || error).slice(0, 2000);
     await supabase.from("youtube_publications").update({
