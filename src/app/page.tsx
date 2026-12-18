@@ -5,6 +5,7 @@ import { AudioWaveform, Clapperboard, CloudUpload, Clock3, FolderOpen, Gauge, Ra
 import { createClient } from "@/lib/supabase/client";
 
 const nav = [
+  { label: "Produksi", icon: Clapperboard, active: false },
   { label: "Video Live", icon: RadioTower, active: false },
   { label: "Pengaturan", icon: Settings2, active: false },
   { label: "Login", icon: LogIn, active: false },
@@ -175,7 +176,7 @@ export default function Home() {
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark"><AudioWaveform size={21}/></span><span>KBMusik<small>INSTRUMEN</small></span></div>
         <div className="workspace-label">WORKSPACE</div>
-        <nav>{nav.filter(({label}) => label !== "Login" || !signedIn).map(({label, icon: Icon, active}) => <a className={active ? "nav-item active" : "nav-item"} href={label === "Antrean Render" ? "/antrean-render" : label === "Tes Video" ? "/tes-video" : label === "Video Jadi" ? "/video-jadi" : label === "Publikasi YouTube" ? "/youtube" : label === "YouTube Shorts" ? "/youtube-shorts" : label === "Video Live" ? "/live" : label === "Pengaturan" ? "/pengaturan" : label === "Login" ? "/login" : "#"} key={label}><Icon size={18}/>{label}</a>)}</nav>
+        <nav>{nav.filter(({label}) => label !== "Login" || !signedIn).map(({label, icon: Icon, active}) => <a className={active ? "nav-item active" : "nav-item"} href={label === "Antrean Render" ? "/antrean-render" : label === "Tes Video" ? "/tes-video" : label === "Video Jadi" ? "/video-jadi" : label === "Publikasi YouTube" ? "/youtube" : label === "YouTube Shorts" ? "/youtube-shorts" : label === "Produksi" ? "https://kbmusik.web.id/" : label === "Video Live" ? "/live" : label === "Pengaturan" ? "/pengaturan" : label === "Login" ? "/login" : "#"} key={label}><Icon size={18}/>{label}</a>)}</nav>
         <div className="sidebar-bottom"><div className="status-dot"/> Sistem siap digunakan <span className="version">v0.2</span></div>
       </aside>
       <section className="main-area">
