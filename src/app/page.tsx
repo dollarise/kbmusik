@@ -116,7 +116,7 @@ export default function YouTubeLivePage() {
     });
     if (invokeError || data?.error) setError(data?.error || invokeError?.message || "Gagal memperbarui pilihan video LIVE.");
     else {
-      if (!selected && assetId === assetId) setAssetId((current) => current === assetId ? "" : current);
+      if (!selected) setAssetId((current) => current === assetId ? "" : current);
       setNotice(selected ? "Video ditambahkan ke daftar Video Live." : "Video dihapus dari daftar pilihan LIVE.");
       await load();
     }
