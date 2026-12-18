@@ -115,7 +115,7 @@ async function processJob(job) {
         uploadOffset = outputSize;
       } else if (probe.status === 308) {
         const range = probe.headers.get("Range");
-        const match = range && /bytes=0-(\\d+)/.exec(range);
+        const match = range && /bytes=0-(\d+)/.exec(range);
         uploadOffset = match ? Number(match[1]) + 1 : 0;
       } else if (probe.status === 404 || probe.status === 410) {
         await supabase.from("drive_upload_sessions").delete().eq("job_id", job.id);
