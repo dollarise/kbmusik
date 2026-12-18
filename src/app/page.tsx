@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
 import { CalendarClock, CheckCircle2, ExternalLink, Loader2, RadioTower, RefreshCw, Square, Video, Factory, Settings2, LogIn, LogOut } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -29,7 +29,6 @@ export default function YouTubeLivePage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [assetId, setAssetId] = useState("");
-  const importedDriveFileRef = useRef("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [scheduledAt, setScheduledAt] = useState("");
@@ -41,34 +40,8 @@ export default function YouTubeLivePage() {
     const { data, error: invokeError } = await supabase.functions.invoke("youtube-live", { body: { action: "list" } });
     if (invokeError || data?.error) setError(data?.error || invokeError?.message || "Gagal memuat data LIVE.");
     else {
-      let selected = data.assets || [];
+      const selected = data.assets || [];
       setSessions(data.sessions || []);
-      const params = new URLSearchParams(window.location.search);
-      const driveFileId = params.get("driveFileId") || "";
-      if (driveFileId && importedDriveFileRef.current !== driveFileId) {
-        importedDriveFileRef.current = driveFileId;
-        const { data: matchingAsset, error: matchingError } = await supabase
-          .from("media_assets").select("id").eq("storage_path", driveFileId).maybeSingle();
-        if (matchingError || !matchingAsset?.id) {
-          setError("Video dari Video Jadi belum ditemukan di folder YouTube Google Drive. Pastikan file hasil render tersimpan di folder YouTube.");
-        } else {
-          const { error: selectError } = await supabase.functions.invoke("youtube-live", {
-            body: { action: "select_asset", asset_id: matchingAsset.id },
-          });
-          if (selectError) {
-            setError(selectError.message || "Video gagal ditambahkan ke pilihan LIVE.");
-          } else {
-            const { data: refreshed, error: refreshError } = await supabase.functions.invoke("youtube-live", { body: { action: "list" } });
-            if (refreshError || refreshed?.error) setError(refreshed?.error || refreshError?.message || "Daftar Video Live gagal diperbarui.");
-            else {
-              selected = refreshed.assets || [];
-              setNotice("Video dari Video Jadi berhasil dipilih untuk siaran LIVE.");
-              window.history.replaceState({}, "", window.location.pathname);
-              window.location.replace("/live");
-            }
-          }
-        }
-      }
       setAssets(selected);
       if (!selected.some((asset: Asset) => asset.id === assetId)) setAssetId(selected[0]?.id || "");
     }
