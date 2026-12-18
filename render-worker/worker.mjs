@@ -413,7 +413,7 @@ while (true) {
       if (job) { idleSince = Date.now(); await processJob(job); continue; }
     }
 
-    if (Date.now() - idleSince >= idleExitMs) {
+    if (idleExitMs > 0 && Date.now() - idleSince >= idleExitMs) {
       console.log("No due publication or render jobs; worker exiting.");
       break;
     }
