@@ -315,9 +315,9 @@ export default function VideoJadiPage() {
       setSavingPublication(false);
       return;
     }
-    const normalizedTitle = publishTitle.trim().replace(/\\s+/g, " ").toLocaleLowerCase();
+    const normalizedTitle = publishTitle.trim().replace(/\s+/g, " ").toLocaleLowerCase();
     const uploadedDuplicate = uploadedHistory.titles.some((title: string) =>
-      String(title || "").trim().replace(/\\s+/g, " ").toLocaleLowerCase() === normalizedTitle
+      String(title || "").trim().replace(/\s+/g, " ").toLocaleLowerCase() === normalizedTitle
     );
     if (uploadedDuplicate) {
       setError("Judul ini sudah pernah diunggah ke channel YouTube. Gunakan judul yang benar-benar baru.");
