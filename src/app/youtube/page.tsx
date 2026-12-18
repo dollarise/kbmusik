@@ -150,7 +150,7 @@ export default function YouTubePage() {
         {loadingPublications ? <p className="publication-empty">Memuat riwayat...</p> : publications.length === 0 ? <p className="publication-empty">Belum ada publikasi. Buat jadwal dari menu Video Jadi.</p> : <div className="publication-history">
           {publications.map((item) => <div className="publication-history-row" key={item.id}>
             <b>{item.title}</b>
-            <span className={"publication-status " + item.status}>{item.status === "scheduled" ? "Terjadwal" : item.status === "uploading" ? "Sedang upload" : item.status === "published" ? "Berhasil" : item.status === "failed" ? "Gagal" : item.status === "needs_review" ? "Perlu pemeriksaan manual" : item.status === "cancelled" ? "Dibatalkan" : item.status}</span>
+            <span className={"publication-status " + item.status}>{item.status === "scheduled" ? "Terjadwal" : item.status === "upload_requested" || item.status === "uploading" ? "Sedang upload" : item.status === "uploaded_private" ? "Sudah diunggah · Private" : item.status === "uploaded_scheduled" ? "Sudah diunggah · Terjadwal" : item.status === "published" ? "Berhasil tayang" : item.status === "failed" ? "Gagal" : item.status === "needs_review" ? "Perlu pemeriksaan manual" : item.status === "cancelled" ? "Dibatalkan" : item.status}</span>
             <small>{item.scheduled_at ? "Jadwal: " + new Date(item.scheduled_at).toLocaleString("id-ID") : "Jadwal tidak tersedia"}</small>
             {item.published_at && <small>Tayang: {new Date(item.published_at).toLocaleString("id-ID")}</small>}
             {item.youtube_video_id && <a href={"https://www.youtube.com/watch?v=" + item.youtube_video_id} target="_blank" rel="noreferrer">Buka video YouTube ↗</a>}
