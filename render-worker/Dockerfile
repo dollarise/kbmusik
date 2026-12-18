@@ -5,4 +5,6 @@ COPY package.json ./
 RUN npm install --omit=dev
 COPY worker.mjs ./
 ENV NODE_ENV=production
+ENV IDLE_EXIT_MS=0
+ENV POLL_INTERVAL_MS=5000
 CMD ["npm","start"]
