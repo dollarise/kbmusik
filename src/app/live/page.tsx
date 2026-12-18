@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CalendarClock, CheckCircle2, ExternalLink, Loader2, RadioTower, RefreshCw, Square, Video } from "lucide-react";
+import { CalendarClock, CheckCircle2, ExternalLink, Factory, Loader2, LogIn, LogOut, RadioTower, RefreshCw, Settings2, Square, Video } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 type Asset = { id: string; name: string; asset_type: string; mime_type: string; duration_seconds: number | null };
@@ -21,6 +21,8 @@ export default function YouTubeLivePage() {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [userEmail, setUserEmail] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [driveNotice, setDriveNotice] = useState("");
@@ -45,7 +47,29 @@ export default function YouTubeLivePage() {
     setLoading(false);
   }, [supabase, assetId]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    const checkSession = async () => {
+      const { data, error: sessionError } = await supabase.auth.getSession();
+      if (!active) return;
+      if (sessionError || !data.session) { window.location.replace("/login"); return; }
+      setUserEmail(data.session.user.email || "");
+      setAuthChecking(false);
+    };
+    void checkSession();
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session) { setUserEmail(""); window.location.replace("/login"); }
+      else setUserEmail(session.user.email || "");
+    });
+    return () => { active = false; authListener.subscription.unsubscribe(); };
+  }, [supabase]);
+
+  useEffect(() => { if (!authChecking) void load(); }, [load, authChecking]);
+
+  async function logout() {
+    await supabase.auth.signOut();
+    window.location.assign("/login");
+  }
 
   async function prepare() {
     setBusy("prepare"); setError(""); setNotice("");
@@ -87,41 +111,32 @@ export default function YouTubeLivePage() {
     setBusy("");
   }
 
+  if (authChecking) return <div className="shell live-workspace-shell" style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}><p style={{ color: "var(--muted)", fontSize: 13 }}>Memeriksa sesi LIVE...</p></div>;
+
   return (
-    <main className="video-page">
+    <div className="shell live-workspace-shell">
+      <aside className="sidebar">
+        <div className="brand"><span className="brand-mark"><RadioTower size={19}/></span><span>KBMusik<small>LIVE WORKSPACE</small></span></div>
+        <div className="workspace-label">MENU UTAMA</div>
+        <nav>
+          <a className="nav-item" href="/"><Video size={17}/>Video Live</a>
+          <a className="nav-item active" href="/live"><RadioTower size={17}/>LIVE</a>
+          <a className="nav-item" href="/settings"><Settings2 size={17}/>Pengaturan</a>
+          {!userEmail && <a className="nav-item" href="/login"><LogIn size={17}/>Login</a>}
+          <a className="nav-item" href="https://kbmusik.web.id/"><Factory size={17}/>Produksi</a>
+        </nav>
+        <div className="sidebar-bottom"><span className="status-dot"/>LIVE Workspace</div>
+      </aside>
+      <div className="main-area"><main className="video-page">
+      <header className="topbar"><div><span className="eyebrow">KBMUSIK / LIVE BROADCAST</span><h1>LIVE</h1></div><div className="top-actions"><span className="cloud-state">{userEmail}</span><button className="home-login-link" onClick={() => void logout()}><LogOut size={15}/> Keluar</button><div className="avatar">{userEmail.charAt(0).toUpperCase() || "E"}</div></div></header>
       <header className="video-header">
-        <a href="https://kbmusik.web.id/" className="back-link"><ArrowLeft size={16}/> Produksi</a>
-        <div className="video-header-title">
-          <span className="eyebrow">KBMUSIK / LIVE BROADCAST</span>
-          <h1>Video Live</h1>
-          <p>Daftar video Google Drive yang tersedia untuk digunakan sebagai sumber siaran LIVE.</p>
-        </div>
+        <div className="video-header-title"><span className="eyebrow">KBMUSIK / LIVE BROADCAST</span><h1>LIVE</h1><p>Atur siaran langsung YouTube dan pantau jadwal serta status broadcast.</p></div>
         <button className="refresh-button" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/> Muat ulang</button>
       </header>
 
       {error && <div className="feedback error">{error}</div>}
       {driveNotice && <div className="feedback error">{driveNotice}</div>}
       {notice && <div className="feedback success"><CheckCircle2 size={16}/>{notice}</div>}
-
-      <section className="youtube-publications-panel" style={{ maxWidth: "none", marginBottom: 16 }}>
-        <div className="card-heading">
-          <div><h2>Video yang tersedia untuk LIVE</h2><p>{assets.length} video ditemukan di folder YouTube Google Drive.</p></div>
-          <span className="count-pill">{assets.length}</span>
-        </div>
-        {loading ? <p style={{ color: "var(--muted)", fontSize: 11 }}>Memuat daftar video...</p> :
-          assets.length === 0 ? <p style={{ color: "var(--muted)", fontSize: 11 }}>Belum ada video. Masukkan video yang akan digunakan untuk LIVE ke folder YouTube di Google Drive.</p> :
-          <div style={{ display: "grid", gap: 8 }}>
-            {assets.map((asset) => (
-              <button key={asset.id} type="button" onClick={() => setAssetId(asset.id)}
-                style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", padding: 13, borderRadius: 8, border: assetId === asset.id ? "1px solid #83b7a8" : "1px solid #293744", background: assetId === asset.id ? "#1b2d2b" : "#0f151d", color: "#edf2f7", cursor: "pointer" }}>
-                <Video size={18} color="#a9d3c8"/>
-                <span style={{ flex: 1, minWidth: 0, fontSize: 11, overflowWrap: "anywhere" }}>{asset.name}</span>
-                <span style={{ fontSize: 10, color: assetId === asset.id ? "#b8d9cf" : "#8492a3" }}>{assetId === asset.id ? "Dipilih" : "Pilih video"}</span>
-              </button>
-            ))}
-          </div>
-        }
-      </section>
 
       <section className="youtube-connect-card" style={{ maxWidth: "none", textAlign: "left", padding: 24 }}>
         <div className="youtube-connect-icon" style={{ marginLeft: 0 }}><RadioTower size={28}/></div>
@@ -187,6 +202,7 @@ export default function YouTubeLivePage() {
         <div className="card-heading"><div><h2>Pemisahan layanan</h2><p>Railway hanya menjalankan transport YouTube LIVE.</p></div></div>
         <p style={{ color: "var(--muted)", fontSize: 11, lineHeight: 1.7, marginBottom: 0 }}>Fitur ini tidak menggunakan worker render, antrean produksi, atau publikasi video biasa. Video sumber dibaca dari Google Drive dan dikirim langsung ke endpoint ingest YouTube.</p>
       </section>
-    </main>
+      </main></div>
+    </div>
   );
 }
