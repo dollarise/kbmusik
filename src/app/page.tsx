@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AudioWaveform, Clapperboard, CloudUpload, Clock3, FolderOpen, Gauge, ListMusic, Settings2, Youtube, LogIn, LogOut, LoaderCircle, CheckCircle2, AlertCircle, FileAudio, Film, RadioTower } from "lucide-react";
+import { AudioWaveform, Clapperboard, CloudUpload, Clock3, FolderOpen, Gauge, ListMusic, Settings2, Youtube, LogIn, LogOut, LoaderCircle, CheckCircle2, AlertCircle, FileAudio, Film, RadioTower, ImagePlus, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 const nav = [
@@ -26,6 +26,8 @@ export default function Home() {
   const [title, setTitle] = useState("");
   const [music, setMusic] = useState<Asset | null>(null);
   const [background, setBackground] = useState<Asset | null>(null);
+  const [thumbnail, setThumbnail] = useState<File | null>(null);
+  const [thumbnailPreview, setThumbnailPreview] = useState("");
   const [uploading, setUploading] = useState<"audio" | "video" | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [creating, setCreating] = useState(false);
@@ -33,6 +35,7 @@ export default function Home() {
   const [stats, setStats] = useState({ queued: 0, processing: 0, completed: 0, ready: 0 });
   const audioRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLInputElement>(null);
+  const thumbnailRef = useRef<HTMLInputElement>(null);
 
   const supabase = createClient();
 
@@ -65,6 +68,27 @@ export default function Home() {
     });
     return () => { alive = false; listener.subscription.unsubscribe(); };
   }, []);
+
+  useEffect(() => {
+    if (!thumbnail) { setThumbnailPreview(""); return; }
+    const url = URL.createObjectURL(thumbnail);
+    setThumbnailPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [thumbnail]);
+
+  function chooseThumbnail(file?: File) {
+    if (!file) return;
+    setMessage(null);
+    if (!["image/jpeg", "image/png"].includes(file.type)) {
+      setMessage({ type: "error", text: "Thumbnail harus berformat JPG atau PNG." });
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setMessage({ type: "error", text: "Ukuran thumbnail maksimal 2 MB." });
+      return;
+    }
+    setThumbnail(file);
+  }
 
   async function logout() {
     await supabase.auth.signOut();
@@ -146,12 +170,37 @@ export default function Home() {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("Sesi pengguna tidak ditemukan.");
+      const jobId = crypto.randomUUID();
+      let thumbnailPath: string | null = null;
+      if (thumbnail) {
+        const extension = thumbnail.type === "image/jpeg" ? "jpg" : "png";
+        thumbnailPath = `${user.id}/${jobId}/thumbnail.${extension}`;
+        const { error: thumbnailUploadError } = await supabase.storage.from("kbmusik-thumbnails").upload(thumbnailPath, thumbnail, {
+          upsert: true, contentType: thumbnail.type, cacheControl: "3600",
+        });
+        if (thumbnailUploadError) throw new Error("Upload thumbnail gagal: " + thumbnailUploadError.message);
+      }
       const { data: createdJob, error } = await supabase.from("production_jobs").insert({
-        user_id: user.id, title: title.trim(), duration_hours: duration,
+        id: jobId, user_id: user.id, title: title.trim(), duration_hours: duration,
         music_asset_id: music.id, background_asset_id: background.id,
-        status: "queued", progress: 0,
+        thumbnail_path: thumbnailPath, status: "queued", progress: 0,
       }).select("id").single();
-      if (error) throw error;
+      if (error) {
+        if (thumbnailPath) await supabase.storage.from("kbmusik-thumbnails").remove([thumbnailPath]);
+        throw error;
+      }
+      if (thumbnail && thumbnailPath) {
+        const { error: thumbnailAssetError } = await supabase.from("media_assets").insert({
+          user_id: user.id, asset_type: "thumbnail", name: title.trim() + " thumbnail",
+          storage_path: thumbnailPath, mime_type: thumbnail.type, size_bytes: thumbnail.size,
+          metadata: { production_job_id: createdJob.id, source: "studio-upload" },
+        });
+        if (thumbnailAssetError) {
+          await supabase.storage.from("kbmusik-thumbnails").remove([thumbnailPath]);
+          await supabase.from("production_jobs").update({ thumbnail_path: null }).eq("id", createdJob.id).eq("user_id", user.id);
+          throw new Error("Thumbnail gagal dicatat: " + thumbnailAssetError.message);
+        }
+      }
       await loadWorkspace(user.id);
       const { data: dispatchResult, error: dispatchError } = await supabase.functions.invoke("dispatch-render", {
         body: { job_id: createdJob.id },
@@ -165,6 +214,8 @@ export default function Home() {
       setTitle("");
       setMusic(null);
       setBackground(null);
+      setThumbnail(null);
+      if (thumbnailRef.current) thumbnailRef.current.value = "";
       if (audioRef.current) audioRef.current.value = "";
       if (videoRef.current) videoRef.current.value = "";
     } catch (error) {
@@ -196,9 +247,10 @@ export default function Home() {
             <div className="asset-grid">
               <div className="asset-card"><div className="asset-icon"><FileAudio size={20}/></div><div className="asset-copy"><b>Musik ambient</b><p>{uploading === "audio" ? "Mengunggah " + uploadProgress + "%" : music ? music.name + " · " + formatSize(music.size_bytes) : "Pilih satu file audio utama"}</p>{uploading === "audio" && <div className="upload-progress"><div style={{width: uploadProgress + "%"}} /></div>}</div><input ref={audioRef} type="file" accept="audio/*" hidden onChange={(e) => uploadAsset("audio", e.target.files?.[0])}/><button type="button" className="secondary" disabled={uploading !== null} onClick={() => audioRef.current?.click()}>{uploading === "audio" ? <><LoaderCircle size={13} className="spin"/> Mengunggah</> : music ? "Ganti audio" : "Pilih audio"}</button></div>
               <div className="asset-card"><div className="asset-icon"><Film size={20}/></div><div className="asset-copy"><b>Video latar</b><p>{uploading === "video" ? "Mengunggah " + uploadProgress + "%" : background ? background.name + " · " + formatSize(background.size_bytes) : "Pilih satu video background"}</p>{uploading === "video" && <div className="upload-progress"><div style={{width: uploadProgress + "%"}} /></div>}</div><input ref={videoRef} type="file" accept="video/*" hidden onChange={(e) => uploadAsset("video", e.target.files?.[0])}/><button type="button" className="secondary" disabled={uploading !== null} onClick={() => videoRef.current?.click()}>{uploading === "video" ? <><LoaderCircle size={13} className="spin"/> Mengunggah</> : background ? "Ganti video" : "Pilih video"}</button></div>
+              <div className="asset-card thumbnail-asset-card"><div className="asset-icon"><ImagePlus size={20}/></div><div className="asset-copy"><b>Thumbnail YouTube</b><p>{thumbnail ? thumbnail.name + " · " + formatSize(thumbnail.size) : "Upload JPG / PNG, maksimal 2 MB"}</p>{thumbnailPreview && <img className="studio-thumbnail-preview" src={thumbnailPreview} alt="Pratinjau thumbnail yang dipilih"/>}</div><input ref={thumbnailRef} type="file" accept="image/jpeg,image/png" hidden onChange={(e) => chooseThumbnail(e.target.files?.[0])}/><button type="button" className="secondary" disabled={creating || uploading !== null} onClick={() => thumbnailRef.current?.click()}>{thumbnail ? "Ganti" : "Pilih thumbnail"}</button>{thumbnail && <button type="button" className="thumbnail-clear" aria-label="Hapus thumbnail pilihan" onClick={() => { setThumbnail(null); if (thumbnailRef.current) thumbnailRef.current.value = ""; }}><X size={14}/></button>}</div>
             </div>
             {message && <div className={"studio-feedback " + message.type}>{message.type === "success" ? <CheckCircle2 size={16}/> : <AlertCircle size={16}/>}<span>{message.text}</span></div>}
-            <div className="panel-footer"><span>Format mengikuti file audio/video yang didukung browser.</span><button type="button" className="primary" disabled={creating || uploading !== null || !signedIn || !title.trim() || !music || !background} onClick={createProduction}>{creating ? <><LoaderCircle size={15} className="spin"/> Menyimpan</> : <><Clapperboard size={16}/> Buat produksi</>}</button></div>
+            <div className="panel-footer"><span>Audio/video mengikuti format yang didukung browser. Thumbnail JPG/PNG maksimal 2 MB.</span><button type="button" className="primary" disabled={creating || uploading !== null || !signedIn || !title.trim() || !music || !background} onClick={createProduction}>{creating ? <><LoaderCircle size={15} className="spin"/> Menyimpan</> : <><Clapperboard size={16}/> Buat produksi</>}</button></div>
           </section>
           <div className="section-heading lower"><div><h3>Ringkasan workspace</h3><p>Jumlah antrean berdasarkan data produksi akun ini.</p></div></div>
           <div className="stats-grid"><div className="stat-card"><span className="stat-icon"><Clock3 size={18}/></span><span>Dalam antrean</span><strong>{stats.queued}</strong></div><div className="stat-card"><span className="stat-icon"><Gauge size={18}/></span><span>Sedang dirender</span><strong>{stats.processing}</strong></div><div className="stat-card"><span className="stat-icon"><FolderOpen size={18}/></span><span>Video selesai</span><strong>{stats.completed}</strong></div><div className="stat-card"><span className="stat-icon"><CloudUpload size={18}/></span><span>Siap dipublikasikan</span><strong>{stats.ready}</strong></div></div>
