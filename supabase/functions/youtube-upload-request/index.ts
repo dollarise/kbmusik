@@ -39,10 +39,14 @@ Deno.serve(async (req: Request) => {
 
   try {
     const body = await req.json();
-    if (body.action !== "request_immediate_upload") return json({ error: "Aksi tidak dikenal." }, 400);
+    if (body.action !== "request_scheduled_upload") return json({ error: "Aksi tidak dikenal." }, 400);
     const jobId = String(body.job_id || "");
     const title = String(body.title || "").trim().replace(/\s+/g, " ").slice(0, 100);
     if (!jobId || !title) return json({ error: "Video dan judul wajib tersedia." }, 400);
+    const scheduledAt = new Date(String(body.scheduled_at || ""));
+    if (!body.scheduled_at || !Number.isFinite(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now() + 10 * 60 * 1000) {
+      return json({ error: "Tanggal tayang harus lebih dari 10 menit dari sekarang." }, 400);
+    }
 
     const { data: connection, error: connectionError } = await admin.from("youtube_connections")
       .select("id").eq("user_id", userId).maybeSingle();
@@ -90,14 +94,14 @@ Deno.serve(async (req: Request) => {
     if (existing) {
       const { data: updated, error: updateError } = await admin.from("youtube_publications")
         .update({
-          title, description, tags, playlist_id: playlistId, privacy_status: "public",
-          scheduled_at: null,
+          title, description, tags, playlist_id: playlistId, privacy_status: "private",
+          scheduled_at: scheduledAt.toISOString(),
           status: "upload_requested", last_error: null, updated_at: new Date().toISOString(),
         })
         .eq("id", existing.id).eq("user_id", userId).is("youtube_video_id", null)
         .select("id,status,scheduled_at").maybeSingle();
       if (updateError || !updated) return json({ error: updateError?.message || "Permintaan upload tidak dapat dibuat." }, 409);
-      return json({ success: true, publication: updated, privacy_status: "public" });
+      return json({ success: true, publication: updated, privacy_status: "private", scheduled_at: scheduledAt.toISOString() });
     }
 
     const { data: inserted, error: insertError } = await admin.from("youtube_publications").insert({
@@ -107,8 +111,8 @@ Deno.serve(async (req: Request) => {
       description,
       tags,
       playlist_id: playlistId,
-      privacy_status: "public",
-      scheduled_at: null,
+      privacy_status: "private",
+      scheduled_at: scheduledAt.toISOString(),
       status: "upload_requested",
       idempotency_key: crypto.randomUUID(),
     }).select("id,status,scheduled_at").single();
@@ -116,9 +120,9 @@ Deno.serve(async (req: Request) => {
       if (insertError?.code === "23505") return json({ error: "Judul ini sudah pernah digunakan. Periksa riwayat YouTube." }, 409);
       return json({ error: insertError?.message || "Permintaan upload gagal dibuat." }, 500);
     }
-    return json({ success: true, publication: inserted, privacy_status: "public" });
+    return json({ success: true, publication: inserted, privacy_status: "private", scheduled_at: scheduledAt.toISOString() });
   } catch (error) {
-    console.error("Immediate YouTube upload request failed:", error);
+    console.error("Scheduled YouTube upload request failed:", error);
     return json({ error: error instanceof Error ? error.message : "Permintaan upload gagal." }, 500);
   }
 });
