@@ -16,14 +16,23 @@ const SCOPES = {
   youtube: "https://www.googleapis.com/auth/youtube.force-ssl",
   drive: "https://www.googleapis.com/auth/drive.file",
 };
-const corsHeaders = {
-  "Access-Control-Allow-Origin": APP_BASE_URL,
-  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Vary": "Origin",
-};
-function json(data: unknown, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+const ALLOWED_ORIGINS = new Set([
+  APP_BASE_URL,
+  "https://live.kbmusik.web.id",
+  "https://feature-youtube-live-workspa.kbgiling.pages.dev",
+  "http://localhost:3000",
+]);
+function corsHeadersFor(req: Request) {
+  const origin = req.headers.get("Origin") || "";
+  return {
+    "Access-Control-Allow-Origin": ALLOWED_ORIGINS.has(origin) ? origin : APP_BASE_URL,
+    "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
+}
+function json(data: unknown, status = 200, req?: Request) {
+  return new Response(JSON.stringify(data), { status, headers: { ...(req ? corsHeadersFor(req) : {}), "Content-Type": "application/json" } });
 }
 function fromBase64(value: string) {
   const binary = atob(value);
@@ -98,8 +107,8 @@ function publicSession(row: Record<string, unknown>) {
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeadersFor(req) });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405, req);
   const authorization = req.headers.get("Authorization") || "";
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { autoRefreshToken: false, persistSession: false } });
 
@@ -113,12 +122,12 @@ Deno.serve(async (req: Request) => {
           .in("status", ["scheduled", "starting", "live"]).lte("scheduled_start_at", now)
           .order("scheduled_start_at", { ascending: true }).limit(1).maybeSingle();
         if (dueError) throw dueError;
-        if (!due) return json({ sessions: [] });
+        if (!due) return json({ sessions: [] }, req);
         const { data: claimed, error: claimError } = await admin.from("youtube_live_sessions")
           .update({ status: "starting", updated_at: now }).eq("id", due.id)
           .in("status", ["scheduled", "starting", "live"]).select("*").maybeSingle();
         if (claimError) throw claimError;
-        if (!claimed) return json({ sessions: [] });
+        if (!claimed) return json({ sessions: [] }, req);
         try {
           const { data: asset, error: assetError } = await admin.from("media_assets").select("storage_path")
             .eq("id", claimed.source_asset_id).eq("user_id", claimed.user_id).maybeSingle();
@@ -133,39 +142,39 @@ Deno.serve(async (req: Request) => {
             video_headers: { Authorization: "Bearer " + driveToken },
             rtmp_url: claimed.ingestion_address,
             stream_key: streamKey,
-          }] });
+          }] }, req);
         } catch (error) {
           await admin.from("youtube_live_sessions").update({
             status: "failed", last_error: error instanceof Error ? error.message.slice(0, 500) : "Sumber LIVE gagal disiapkan.",
             updated_at: new Date().toISOString(),
           }).eq("id", claimed.id);
-          return json({ sessions: [] });
+          return json({ sessions: [] }, req);
         }
       }
       if (action === "mark_live" || action === "mark_failed") {
         const sessionId = String(internal.session_id || "");
-        if (!sessionId) return json({ error: "session_id wajib diisi." }, 400);
+        if (!sessionId) return json({ error: "session_id wajib diisi." }, 400, req);
         const patch = action === "mark_live"
           ? { status: "live", started_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() }
           : { status: "failed", last_error: String(internal.error || "Proses streaming berhenti.").slice(0, 500), updated_at: new Date().toISOString() };
         const { error } = await admin.from("youtube_live_sessions").update(patch).eq("id", sessionId);
         if (error) throw error;
-        return json({ ok: true });
+        return json({ ok: true }, req);
       }
-      return json({ error: "Aksi internal LIVE tidak dikenal." }, 400);
+      return json({ error: "Aksi internal LIVE tidak dikenal." }, 400, req);
     } catch (error) {
       console.error("YouTube LIVE internal action failed", error);
-      return json({ error: error instanceof Error ? error.message : "live_internal_failed" }, 500);
+      return json({ error: error instanceof Error ? error.message : "live_internal_failed" }, 500, req);
     }
   }
 
-  if (!authorization.startsWith("Bearer ")) return json({ error: "Login diperlukan." }, 401);
+  if (!authorization.startsWith("Bearer ")) return json({ error: "Login diperlukan." }, 401, req);
   const userClient = createClient(SUPABASE_URL, ANON_KEY, {
     global: { headers: { Authorization: authorization } },
     auth: { autoRefreshToken: false, persistSession: false },
   });
   const { data: authData, error: authError } = await userClient.auth.getUser();
-  if (authError || !authData.user) return json({ error: "Sesi login tidak valid." }, 401);
+  if (authError || !authData.user) return json({ error: "Sesi login tidak valid." }, 401, req);
   const userId = authData.user.id;
 
   try {
@@ -237,7 +246,7 @@ Deno.serve(async (req: Request) => {
       }
 
       if (!driveFileIds.length) {
-        return json({ sessions: (sessions || []).map(publicSession), assets: [], drive_notice: driveNotice });
+        return json({ sessions: (sessions || []).map(publicSession), assets: [], drive_notice: driveNotice }, req);
       }
       const { data: allAssets, error: assetError } = await admin.from("media_assets")
         .select("id,name,asset_type,mime_type,duration_seconds,created_at,metadata")
@@ -255,22 +264,22 @@ Deno.serve(async (req: Request) => {
         assets: selectedAssets.map(publicAsset),
         available_assets: availableAssets.map(publicAsset),
         drive_notice: driveNotice,
-      });
+      }, req);
     }
 
     if (action === "select_asset" || action === "unselect_asset") {
       const assetId = String(body.asset_id || "");
-      if (!assetId) return json({ error: "Video wajib dipilih." }, 400);
+      if (!assetId) return json({ error: "Video wajib dipilih." }, 400, req);
       const { data: asset, error: assetError } = await admin.from("media_assets")
         .select("id,metadata,storage_path,mime_type").eq("id", assetId).eq("user_id", userId).maybeSingle();
       if (assetError || !asset || !asset.mime_type?.startsWith("video/") || !asset.storage_path) {
-        return json({ error: "Video Google Drive tidak ditemukan pada akun ini." }, 404);
+        return json({ error: "Video Google Drive tidak ditemukan pada akun ini." }, 404, req);
       }
       const metadata = { ...(asset.metadata || {}), live_selected: action === "select_asset" };
       const { error: updateError } = await admin.from("media_assets").update({ metadata })
         .eq("id", assetId).eq("user_id", userId);
       if (updateError) throw updateError;
-      return json({ ok: true, selected: action === "select_asset" });
+      return json({ ok: true, selected: action === "select_asset" }, req);
     }
 
     if (action === "prepare") {
@@ -280,13 +289,13 @@ Deno.serve(async (req: Request) => {
       const scheduledStart = new Date(String(body.scheduled_start_at || ""));
       const privacy = ["private", "unlisted", "public"].includes(body.privacy_status) ? body.privacy_status : "private";
       if (!assetId || title.length < 3 || title.length > 100 || !Number.isFinite(scheduledStart.getTime()) || scheduledStart.getTime() < Date.now() + 5 * 60 * 1000) {
-        return json({ error: "Pilih video, isi judul, dan jadwalkan minimal 5 menit dari sekarang." }, 400);
+        return json({ error: "Pilih video, isi judul, dan jadwalkan minimal 5 menit dari sekarang." }, 400, req);
       }
       const { data: asset, error: assetError } = await admin.from("media_assets")
         .select("id,name,storage_path,mime_type").eq("id", assetId).eq("user_id", userId).maybeSingle();
-      if (assetError || !asset) return json({ error: "Video sumber tidak ditemukan pada akun ini." }, 404);
-      if (!asset.mime_type?.startsWith("video/") || !asset.storage_path) return json({ error: "File sumber harus berupa video yang tersimpan di Google Drive." }, 400);
-      if (asset.metadata?.live_selected !== true) return json({ error: "Pilih video ini ke daftar Video Live terlebih dahulu." }, 400);
+      if (assetError || !asset) return json({ error: "Video sumber tidak ditemukan pada akun ini." }, 404, req);
+      if (!asset.mime_type?.startsWith("video/") || !asset.storage_path) return json({ error: "File sumber harus berupa video yang tersimpan di Google Drive." }, 400, req);
+      if (asset.metadata?.live_selected !== true) return json({ error: "Pilih video ini ke daftar Video Live terlebih dahulu." }, 400, req);
 
       const youtubeToken = await refreshGoogleToken(userId, "youtube_connections", SCOPES.youtube, admin);
       const broadcast = await youtubeApi(youtubeToken, "https://youtube.googleapis.com/youtube/v3/liveBroadcasts?part=snippet,status,contentDetails", {
@@ -325,50 +334,50 @@ Deno.serve(async (req: Request) => {
         watch_url: "https://www.youtube.com/watch?v=" + broadcast.id,
       }).select("*").single();
       if (saveError) throw saveError;
-      return json({ session: publicSession(session), message: "Broadcast YouTube dan stream berhasil disiapkan. Jadwalkan pengiriman dari menu LIVE." });
+      return json({ session: publicSession(session), message: "Broadcast YouTube dan stream berhasil disiapkan. Jadwalkan pengiriman dari menu LIVE." }, req);
     }
 
     if (action === "schedule") {
       const sessionId = String(body.session_id || "");
       const { data: session, error } = await admin.from("youtube_live_sessions").select("*").eq("id", sessionId).eq("user_id", userId).maybeSingle();
-      if (error || !session) return json({ error: "Sesi LIVE tidak ditemukan." }, 404);
-      if (!["draft", "failed"].includes(session.status)) return json({ error: "Sesi LIVE ini tidak berada dalam status yang dapat dijadwalkan." }, 409);
+      if (error || !session) return json({ error: "Sesi LIVE tidak ditemukan." }, 404, req);
+      if (!["draft", "failed"].includes(session.status)) return json({ error: "Sesi LIVE ini tidak berada dalam status yang dapat dijadwalkan." }, 409, req);
       const startAt = new Date(session.scheduled_start_at);
-      if (!Number.isFinite(startAt.getTime()) || startAt.getTime() < Date.now() + 60 * 1000) return json({ error: "Waktu mulai harus minimal 1 menit dari sekarang." }, 400);
-      if (!LIVE_CONTROL_TOKEN || !LIVE_STREAMER_URL) return json({ error: "Kontrol Railway LIVE belum dikonfigurasi pada Supabase Edge Function Secrets." }, 503);
+      if (!Number.isFinite(startAt.getTime()) || startAt.getTime() < Date.now() + 60 * 1000) return json({ error: "Waktu mulai harus minimal 1 menit dari sekarang." }, 400, req);
+      if (!LIVE_CONTROL_TOKEN || !LIVE_STREAMER_URL) return json({ error: "Kontrol Railway LIVE belum dikonfigurasi pada Supabase Edge Function Secrets." }, 503, req);
       const { data: updated, error: updateError } = await admin.from("youtube_live_sessions")
         .update({ status: "scheduled", last_error: null, updated_at: new Date().toISOString() })
         .eq("id", session.id).eq("user_id", userId).select("*").single();
       if (updateError) throw updateError;
-      return json({ session: publicSession(updated), message: "LIVE dijadwalkan. Railway akan mengambil jadwal dan mulai streaming otomatis pada waktunya." });
+      return json({ session: publicSession(updated), message: "LIVE dijadwalkan. Railway akan mengambil jadwal dan mulai streaming otomatis pada waktunya." }, req);
     }
 
     if (action === "stop") {
       const sessionId = String(body.session_id || "");
       const { data: session, error } = await admin.from("youtube_live_sessions").select("id,status").eq("id", sessionId).eq("user_id", userId).maybeSingle();
-      if (error || !session) return json({ error: "Sesi LIVE tidak ditemukan." }, 404);
+      if (error || !session) return json({ error: "Sesi LIVE tidak ditemukan." }, 404, req);
       await streamer("/stop");
       const { data: updated, error: updateError } = await admin.from("youtube_live_sessions")
         .update({ status: "cancelled", ended_at: new Date().toISOString(), updated_at: new Date().toISOString() })
         .eq("id", session.id).eq("user_id", userId).select("*").single();
       if (updateError) throw updateError;
-      return json({ session: publicSession(updated), message: "Siaran atau jadwal LIVE dihentikan." });
+      return json({ session: publicSession(updated), message: "Siaran atau jadwal LIVE dihentikan." }, req);
     }
 
     if (action === "status") {
       const sessionId = String(body.session_id || "");
       const { data: session, error } = await admin.from("youtube_live_sessions").select("*").eq("id", sessionId).eq("user_id", userId).maybeSingle();
-      if (error || !session) return json({ error: "Sesi LIVE tidak ditemukan." }, 404);
+      if (error || !session) return json({ error: "Sesi LIVE tidak ditemukan." }, 404, req);
       const status = await streamer("/status", undefined, "GET");
       const running = Boolean(status.process_running);
       const nextStatus = running ? "live" : session.status;
       if (nextStatus !== session.status) await admin.from("youtube_live_sessions").update({ status: nextStatus, started_at: session.started_at || new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", session.id);
-      return json({ session: publicSession({ ...session, status: nextStatus }), streamer: status });
+      return json({ session: publicSession({ ...session, status: nextStatus }), streamer: status }, req);
     }
 
-    return json({ error: "Aksi LIVE tidak dikenal." }, 400);
+    return json({ error: "Aksi LIVE tidak dikenal." }, 400, req);
   } catch (error) {
     console.error("YouTube LIVE action failed", error);
-    return json({ error: error instanceof Error ? error.message : "youtube_live_failed" }, 500);
+    return json({ error: error instanceof Error ? error.message : "youtube_live_failed" }, 500, req);
   }
 });
