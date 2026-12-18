@@ -173,13 +173,79 @@ Deno.serve(async (req: Request) => {
     const action = String(body.action || "");
 
     if (action === "list") {
-      const [{ data: sessions, error: sessionError }, { data: assets, error: assetError }] = await Promise.all([
-        admin.from("youtube_live_sessions").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(50),
-        admin.from("media_assets").select("id,name,asset_type,mime_type,duration_seconds,created_at").eq("user_id", userId).ilike("mime_type", "video/%").order("created_at", { ascending: false }).limit(100),
-      ]);
+      const { data: sessions, error: sessionError } = await admin.from("youtube_live_sessions")
+        .select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(50);
       if (sessionError) throw sessionError;
+
+      // Read the actual video files from the user's dedicated Google Drive/YouTube folder.
+      // Mirror their Drive IDs into media_assets so the existing LIVE session FK remains valid.
+      let driveNotice: string | null = null;
+      const { data: driveConnection, error: driveConnectionError } = await admin.from("drive_connections")
+        .select("youtube_folder_id").eq("user_id", userId).maybeSingle();
+      if (driveConnectionError) throw driveConnectionError;
+
+      if (!driveConnection?.youtube_folder_id) {
+        driveNotice = "Folder YouTube belum disiapkan. Buka Pengaturan dan siapkan folder YouTube di Google Drive.";
+      } else {
+        const driveToken = await refreshGoogleToken(userId, "drive_connections", SCOPES.drive, admin);
+        const query = new URLSearchParams({
+          q: "'" + driveConnection.youtube_folder_id + "' in parents and trashed = false and mimeType contains 'video/'",
+          pageSize: "100",
+          orderBy: "createdTime desc",
+          fields: "files(id,name,mimeType,size,createdTime,webViewLink)",
+          spaces: "drive",
+        });
+        const driveResponse = await fetch("https://www.googleapis.com/drive/v3/files?" + query.toString(), {
+          headers: { Authorization: "Bearer " + driveToken },
+        });
+        const drivePayload = await driveResponse.json().catch(() => ({}));
+        if (!driveResponse.ok) throw new Error(drivePayload.error?.message || "Gagal memuat video dari Google Drive.");
+        const driveFiles = Array.isArray(drivePayload.files) ? drivePayload.files : [];
+        if (driveFiles.length) {
+          const rows = driveFiles.map((file: Record<string, unknown>) => ({
+            user_id: userId,
+            asset_type: "video",
+            name: String(file.name || "Video tanpa judul"),
+            storage_path: String(file.id),
+            mime_type: String(file.mimeType || "video/mp4"),
+            size_bytes: file.size ? Number(file.size) : null,
+            metadata: {
+              source: "google_drive_youtube_folder",
+              web_view_link: file.webViewLink || null,
+              drive_created_time: file.createdTime || null,
+            },
+          }));
+          const { error: syncError } = await admin.from("media_assets")
+            .upsert(rows, { onConflict: "user_id,storage_path" });
+          if (syncError) throw syncError;
+        }
+      }
+
+      let assetsQuery = admin.from("media_assets")
+        .select("id,name,asset_type,mime_type,duration_seconds,created_at")
+        .eq("user_id", userId).eq("asset_type", "video")
+        .order("created_at", { ascending: false }).limit(100);
+      if (driveConnection?.youtube_folder_id) {
+        const driveToken = await refreshGoogleToken(userId, "drive_connections", SCOPES.drive, admin);
+        const query = new URLSearchParams({
+          q: "'" + driveConnection.youtube_folder_id + "' in parents and trashed = false and mimeType contains 'video/'",
+          pageSize: "100", fields: "files(id)", spaces: "drive",
+        });
+        const response = await fetch("https://www.googleapis.com/drive/v3/files?" + query.toString(), {
+          headers: { Authorization: "Bearer " + driveToken },
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error?.message || "Gagal memverifikasi daftar video Google Drive.");
+        const ids = (Array.isArray(payload.files) ? payload.files : []).map((file: Record<string, unknown>) => String(file.id));
+        if (!ids.length) return json({ sessions: (sessions || []).map(publicSession), assets: [], drive_notice: driveNotice });
+        assetsQuery = assetsQuery.in("storage_path", ids);
+      } else {
+        return json({ sessions: (sessions || []).map(publicSession), assets: [], drive_notice: driveNotice });
+      }
+
+      const { data: assets, error: assetError } = await assetsQuery;
       if (assetError) throw assetError;
-      return json({ sessions: (sessions || []).map(publicSession), assets: assets || [] });
+      return json({ sessions: (sessions || []).map(publicSession), assets: assets || [], drive_notice: driveNotice });
     }
 
     if (action === "prepare") {
