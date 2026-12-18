@@ -42,6 +42,7 @@ export default function VideoJadiPage() {
   const publishPrivacy = "public" as const;
   const [youtubePlaylists, setYoutubePlaylists] = useState<Array<{id:string;title:string;privacyStatus:string}>>([]);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState("");
+  const [publishDate, setPublishDate] = useState(() => { const d = new Date(); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; });
   const [loadingPlaylists, setLoadingPlaylists] = useState(false);
   const [publicationRows, setPublicationRows] = useState<Array<{id:string;title:string;status:string;uploaded_at:string|null;upload_progress:number;youtube_video_id:string|null;last_error:string|null;scheduled_at:string|null;privacy_status:string}>>([]);
   const [loadingPublications, setLoadingPublications] = useState(false);
@@ -381,7 +382,10 @@ export default function VideoJadiPage() {
       setError("Simpan thumbnail terlebih dahulu sebelum mengunggah video ke YouTube. Thumbnail akan dipasang otomatis setelah upload selesai.");
       return;
     }
-    const confirmed = window.confirm("Unggah video ini ke YouTube sebagai Public dengan thumbnail yang tersimpan?");
+    if (!publishDate) { setError("Pilih tanggal tayang YouTube terlebih dahulu."); return; }
+    const scheduledAt = new Date(`${publishDate}T09:00:00+07:00`).toISOString();
+    if (new Date(scheduledAt).getTime() <= Date.now() + 10 * 60 * 1000) { setError("Tanggal tayang harus lebih dari 10 menit dari sekarang. Pilih tanggal berikutnya."); return; }
+    const confirmed = window.confirm(`Jadwalkan video ini tayang di YouTube pada ${publishDate} pukul 09.00 WIB? Video akan diunggah sebagai Private dan menjadi Public otomatis pada waktu tersebut.`);
     if (!confirmed) return;
     setPublishing(true); setPublishingJobId(job.id); setError(""); setNotice("");
     const title = job.title.trim();
@@ -396,14 +400,14 @@ export default function VideoJadiPage() {
       setPublishing(false); setPublishingJobId(""); return;
     }
     const { data, error: requestError } = await supabase.functions.invoke("youtube-upload-request", {
-      body: { action: "request_immediate_upload", job_id: job.id, title,
+      body: { action: "request_scheduled_upload", job_id: job.id, title, scheduled_at: scheduledAt,
         description: buildYouTubeDescription(job.title),
         tags: buildYouTubeTags(job.title).split(",").map((tag) => tag.trim()).filter(Boolean),
         playlist_id: recommendPlaylistId(job.title, youtubePlaylists) || null },
     });
     if (requestError || !data?.success) setError(data?.error || requestError?.message || "Permintaan upload tidak berhasil dibuat.");
     else {
-      setNotice("Upload dikirim ke antrean. Video akan langsung berstatus Public.");
+      setNotice(`Video dikirim ke antrean untuk dijadwalkan tayang ${publishDate} pukul 09.00 WIB.`);
       await loadPublicationHistory();
       const { data: states } = await supabase.from("youtube_publications").select("production_job_id,status,youtube_video_id").eq("user_id", userId).order("created_at", { ascending: false });
       setJobPublicationStates(states ?? []);
@@ -507,10 +511,10 @@ export default function VideoJadiPage() {
               <label>Deskripsi<textarea value={publishDescription} rows={5} maxLength={5000} onChange={(event) => setPublishDescription(event.target.value)} placeholder="Deskripsi video YouTube"/></label>
               <label>Tag, pisahkan dengan koma<input value={publishTags} onChange={(event) => setPublishTags(event.target.value)} placeholder="ambient music, sleep, rain"/></label>
               <label>Playlist YouTube<select value={selectedPlaylistId} onChange={(event) => setSelectedPlaylistId(event.target.value)}><option value="">Jangan masukkan ke playlist</option>{youtubePlaylists.map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.title} · {playlist.privacyStatus}</option>)}</select></label>
+              <label>Tanggal tayang di YouTube<input type="date" value={publishDate} min={new Date(Date.now() + 86400000).toISOString().slice(0,10)} onChange={(event) => setPublishDate(event.target.value)} /></label>
+              <small className="publication-help">Video dijadwalkan tayang pukul 09.00 WIB pada tanggal yang dipilih.</small>
               <button type="button" className="refresh-button" onClick={() => void loadYoutubePlaylists()} disabled={loadingPlaylists}>{loadingPlaylists ? <Loader2 className="spin" size={14}/> : <RefreshCw size={14}/>} Muat ulang playlist</button>
-              <label>Privasi saat diunggah<input value="Public · tanpa jadwal otomatis" readOnly aria-readonly="true"/></label>
-              
-              <small className="publication-help">Upload langsung berstatus Public.</small>
+              <label>Privasi saat diunggah<input value="Private · menjadi Public sesuai jadwal" readOnly aria-readonly="true"/></label>
               
             </div>
             <div className="youtube-note"><Youtube size={17}/><span><b>Riwayat publikasi</b><small>Status antrean dan tautan video YouTube untuk hasil render ini.</small></span></div>
@@ -521,7 +525,7 @@ export default function VideoJadiPage() {
                   <span className={"publication-status " + item.status}>{item.status === "upload_requested" ? "Menunggu upload" : item.status === "uploading" ? `Proses upload · ${Math.max(0, Math.min(99, Number(item.upload_progress || 0)))}%` : item.status === "published" ? "Sudah diunggah · Public" : item.status === "failed" ? "Gagal" : item.status === "needs_review" ? "Perlu pemeriksaan manual" : item.status === "cancelled" ? "Dibatalkan" : item.status}</span>
                   
                   {item.youtube_video_id && <a href={"https://www.youtube.com/watch?v=" + item.youtube_video_id} target="_blank" rel="noreferrer">Buka video ↗</a>}
-                  {item.scheduled_at && <small>Jam tayang: {new Date(item.scheduled_at).toLocaleString("id-ID", { dateStyle: "full", timeStyle: "short", timeZone: "Asia/Jakarta" })} WIB</small>}
+                  {item.scheduled_at && <small>Tanggal tayang: {new Date(item.scheduled_at).toLocaleString("id-ID", { dateStyle: "full", timeStyle: "short", timeZone: "Asia/Jakarta" })} WIB</small>}
                   <small>Privasi: {item.privacy_status === "public" ? "Public" : item.privacy_status === "unlisted" ? "Unlisted" : "Private"}</small>
                   {item.uploaded_at && <small>Diunggah: {new Date(item.uploaded_at).toLocaleString("id-ID")}</small>}
                   {item.last_error && <small className="publication-error">{item.last_error}</small>}
