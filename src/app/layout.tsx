@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "KBMusik",
+  title: "Live-KBMusik",
   description: "Create, render, and publish long-form ambient videos.",
 };
 
