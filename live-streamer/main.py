@@ -1,7 +1,9 @@
 import asyncio
+import json
 import os
 import secrets
 import subprocess
+import urllib.request
 from datetime import datetime, timezone
 from typing import Optional
 from urllib.parse import urlparse
@@ -9,11 +11,15 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field, HttpUrl
 
-app = FastAPI(title="KBMusik LIVE Streamer", version="0.2.0")
+app = FastAPI(title="KBMusik LIVE Streamer", version="0.3.0")
 CONTROL_TOKEN = os.environ.get("LIVE_CONTROL_TOKEN", "")
+CONTROL_URL = os.environ.get(
+    "LIVE_CONTROL_URL",
+    "https://ebaicpkefdmkuzdmafib.supabase.co/functions/v1/youtube-live",
+)
 process: Optional[subprocess.Popen] = None
 scheduled_task: Optional[asyncio.Task] = None
-state = {"status": "idle", "scheduled_at": None, "started_at": None, "last_error": None}
+state = {"status": "idle", "scheduled_at": None, "started_at": None, "session_id": None, "last_error": None}
 
 
 class StartRequest(BaseModel):
@@ -45,6 +51,22 @@ def validate_video_headers(headers: dict[str, str]):
     authorization = headers.get("Authorization", "")
     if authorization and (not authorization.startswith("Bearer ") or len(authorization) > 8192):
         raise HTTPException(400, "Header otorisasi sumber video tidak valid.")
+
+
+def post_control(payload: dict):
+    if not CONTROL_TOKEN:
+        raise RuntimeError("LIVE_CONTROL_TOKEN belum dikonfigurasi.")
+    request = urllib.request.Request(
+        CONTROL_URL,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": "Bearer " + CONTROL_TOKEN,
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=25) as response:
+        return json.loads(response.read().decode("utf-8"))
 
 
 def stop_process():
@@ -82,27 +104,61 @@ def launch_stream(video_url: str, video_headers: dict[str, str], rtmp_url: str, 
     state.update({"status": "live", "started_at": datetime.now(timezone.utc).isoformat(), "last_error": None})
 
 
-async def wait_and_launch(request: StartRequest):
-    try:
-        delay = 0
-        if request.scheduled_at:
-            scheduled = request.scheduled_at
-            if scheduled.tzinfo is None:
-                scheduled = scheduled.replace(tzinfo=timezone.utc)
-            delay = max(0, (scheduled - datetime.now(timezone.utc)).total_seconds())
-        if delay:
-            state["status"] = "scheduled"
-            await asyncio.sleep(delay)
-        launch_stream(str(request.video_url), request.video_headers, request.rtmp_url, request.stream_key)
-    except asyncio.CancelledError:
-        raise
-    except Exception as error:
-        state.update({"status": "failed", "last_error": str(error)[:300]})
+async def poll_scheduled_sessions():
+    while True:
+        try:
+            running = process is not None and process.poll() is None
+            if CONTROL_TOKEN and not running:
+                result = await asyncio.to_thread(post_control, {"action": "claim_due"})
+                for item in result.get("sessions", []):
+                    request = StartRequest(
+                        video_url=item["video_url"],
+                        video_headers=item.get("video_headers", {}),
+                        rtmp_url=item["rtmp_url"],
+                        stream_key=item["stream_key"],
+                    )
+                    launch_stream(str(request.video_url), request.video_headers, request.rtmp_url, request.stream_key)
+                    state.update({"session_id": item["session_id"], "scheduled_at": None})
+                    await asyncio.to_thread(post_control, {"action": "mark_live", "session_id": item["session_id"]})
+                    break
+        except Exception as error:
+            state.update({"last_error": str(error)[:300]})
+        await asyncio.sleep(10)
+
+
+async def monitor_stream_process():
+    global process
+    while True:
+        if process is not None and process.poll() is not None:
+            session_id = state.get("session_id")
+            process = None
+            state.update({"status": "failed", "last_error": "Proses FFmpeg berhenti.", "session_id": None})
+            if session_id and CONTROL_TOKEN:
+                try:
+                    await asyncio.to_thread(post_control, {
+                        "action": "mark_failed",
+                        "session_id": session_id,
+                        "error": "Proses FFmpeg berhenti. Periksa sumber video atau koneksi YouTube.",
+                    })
+                except Exception:
+                    pass
+        await asyncio.sleep(2)
+
+
+@app.on_event("startup")
+async def startup_tasks():
+    asyncio.create_task(poll_scheduled_sessions())
+    asyncio.create_task(monitor_stream_process())
 
 
 @app.get("/health")
 def health():
-    return {"ok": True, "service": "kbmusik-live-streamer", "status": state["status"]}
+    return {
+        "ok": True,
+        "service": "kbmusik-live-streamer",
+        "status": state["status"],
+        "control_ready": bool(CONTROL_TOKEN),
+    }
 
 
 @app.get("/status")
@@ -135,6 +191,24 @@ async def start(request: StartRequest, authorization: Optional[str] = Header(def
     return {"accepted": True, "status": "scheduled" if scheduled and scheduled > datetime.now(timezone.utc) else "starting"}
 
 
+async def wait_and_launch(request: StartRequest):
+    try:
+        delay = 0
+        if request.scheduled_at:
+            scheduled = request.scheduled_at
+            if scheduled.tzinfo is None:
+                scheduled = scheduled.replace(tzinfo=timezone.utc)
+            delay = max(0, (scheduled - datetime.now(timezone.utc)).total_seconds())
+        if delay:
+            state["status"] = "scheduled"
+            await asyncio.sleep(delay)
+        launch_stream(str(request.video_url), request.video_headers, request.rtmp_url, request.stream_key)
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:
+        state.update({"status": "failed", "last_error": str(error)[:300]})
+
+
 @app.post("/stop")
 async def stop(authorization: Optional[str] = Header(default=None)):
     global scheduled_task
@@ -143,5 +217,5 @@ async def stop(authorization: Optional[str] = Header(default=None)):
         scheduled_task.cancel()
         scheduled_task = None
     stop_process()
-    state.update({"status": "idle", "scheduled_at": None, "started_at": None})
+    state.update({"status": "idle", "scheduled_at": None, "started_at": None, "session_id": None})
     return {"stopped": True, "status": "idle"}
