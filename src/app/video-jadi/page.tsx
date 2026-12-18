@@ -286,7 +286,7 @@ export default function VideoJadiPage() {
       ctx.drawImage(bitmap, (canvas.width - drawWidth) / 2, (canvas.height - drawHeight) / 2, drawWidth, drawHeight);
       bitmap.close();
 
-      const words = selectedJob.title.trim().split(/\\s+/);
+      const words = selectedJob.title.trim().split(/\s+/);
       const lines: string[] = [];
       let line = "";
       ctx.font = "800 58px Arial, sans-serif";
