@@ -212,6 +212,8 @@ Deno.serve(async (req: Request) => {
           const rows = driveFiles.map((file: Record<string, unknown>) => {
             const fileId = String(file.id);
             const previous = existingMetadata.get(fileId) || {};
+            const driveProperties = file.properties && typeof file.properties === "object"
+              ? file.properties as Record<string, string> : {};
             return {
               user_id: userId,
               asset_type: "video",
@@ -222,7 +224,7 @@ Deno.serve(async (req: Request) => {
               metadata: {
                 ...previous,
                 source: "google_drive_youtube_folder",
-                live_selected: file.properties?.kbmusik_live_selected === "true" || previous.live_selected === true,
+                live_selected: driveProperties.kbmusik_live_selected === "true" || previous.live_selected === true,
                 web_view_link: file.webViewLink || null,
                 drive_created_time: file.createdTime || null,
               },
