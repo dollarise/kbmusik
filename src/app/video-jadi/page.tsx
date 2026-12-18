@@ -42,6 +42,7 @@ export default function VideoJadiPage() {
   const [youtubePlaylists, setYoutubePlaylists] = useState<Array<{id:string;title:string;privacyStatus:string}>>([]);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState("");
   const [loadingPlaylists, setLoadingPlaylists] = useState(false);
+  const [loadingYouTubeHistory, setLoadingYouTubeHistory] = useState(false);
   const [savingPublication, setSavingPublication] = useState(false);
   const [publicationRows, setPublicationRows] = useState<Array<{id:string;title:string;status:string;scheduled_at:string|null;published_at:string|null;youtube_video_id:string|null;last_error:string|null}>>([]);
   const [loadingPublications, setLoadingPublications] = useState(false);
@@ -302,7 +303,31 @@ export default function VideoJadiPage() {
       setSavingPublication(false);
       return;
     }
-    const normalizedTitle = publishTitle.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+    if (!selectedPlaylistId || !youtubePlaylists.some((playlist) => playlist.id === selectedPlaylistId)) {
+      setError("Pilih salah satu playlist yang benar-benar tersedia di channel YouTube.");
+      setSavingPublication(false);
+      return;
+    }
+    setLoadingYouTubeHistory(true);
+    const { data: uploadedHistory, error: uploadedHistoryError } = await supabase.functions.invoke("youtube-oauth", {
+      body: { action: "list_uploaded_video_titles" },
+    });
+    setLoadingYouTubeHistory(false);
+    if (uploadedHistoryError || uploadedHistory?.error || uploadedHistory?.truncated || !Array.isArray(uploadedHistory?.titles)) {
+      setError(uploadedHistory?.error || "Riwayat unggahan YouTube belum berhasil diperiksa lengkap. Jadwal diblokir agar judul lama tidak terpakai ulang.");
+      setSavingPublication(false);
+      return;
+    }
+    const normalizedTitle = publishTitle.trim().replace(/\\s+/g, " ").toLocaleLowerCase();
+    const uploadedDuplicate = uploadedHistory.titles.some((title: string) =>
+      String(title || "").trim().replace(/\\s+/g, " ").toLocaleLowerCase() === normalizedTitle
+    );
+    if (uploadedDuplicate) {
+      setError("Judul ini sudah pernah diunggah ke channel YouTube. Gunakan judul yang benar-benar baru.");
+      setSavingPublication(false);
+      return;
+    }
+
     const { data: existingTitles, error: titleCheckError } = await supabase.from("youtube_publications")
       .select("id,title,status").eq("user_id", userId);
     if (titleCheckError) {
