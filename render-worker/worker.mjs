@@ -397,8 +397,10 @@ async function processScheduledPublication() {
       return true;
     }
 
-    const youtubeStatus: { privacyStatus: "private"; publishAt?: string } = { privacyStatus: "private" };
-    if (candidate.scheduled_at) youtubeStatus.publishAt = candidate.scheduled_at;
+    const youtubeStatus = {
+      privacyStatus: "private",
+      ...(candidate.scheduled_at ? { publishAt: candidate.scheduled_at } : {}),
+    };
     const metadata = {
       snippet: {
         title: String(candidate.title || job.title || "KBMusik").slice(0, 100),
