@@ -526,26 +526,6 @@ export default function VideoJadiPage() {
     setPublishing(false); setPublishingJobId("");
   }
 
-  async function uploadScheduledPublication(publicationId: string) {
-    if (!userId || !publicationId || publishing) return;
-    const confirmed = window.confirm("Unggah video ini ke YouTube sekarang sebagai Private, lalu biarkan YouTube menayangkannya pada jadwal yang sudah tersimpan?");
-    if (!confirmed) return;
-    setPublishing(true);
-    setError("");
-    setNotice("");
-    const { data, error: updateError } = await supabase.from("youtube_publications")
-      .update({ status: "upload_requested", last_error: null, updated_at: new Date().toISOString() })
-      .eq("id", publicationId).eq("user_id", userId).eq("status", "scheduled")
-      .select("id").maybeSingle();
-    if (updateError || !data) {
-      setError(updateError?.message || "Permintaan upload tidak dapat diproses. Periksa status jadwal.");
-    } else {
-      setNotice("Permintaan upload dikirim. Worker akan mengunggah video sekarang; jadwal tayang tetap seperti tersimpan.");
-      await loadPublicationHistory();
-    }
-    setPublishing(false);
-  }
-
   async function sendThumbnailToYouTube() {
     if (!selectedJob || !savedPath || file || !youtubeVideoId) return;
     setPublishing(true);
