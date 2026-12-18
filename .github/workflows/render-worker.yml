@@ -18,7 +18,7 @@ jobs:
       - name: Install FFmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          sudo apt-get install -y ffmpeg
       - name: Install worker dependencies
         working-directory: render-worker
         run: npm install --omit=dev
