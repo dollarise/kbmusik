@@ -289,7 +289,7 @@ async function processScheduledPublication() {
     hasUploadSession = Boolean(savedSession);
     if (!candidate.production_job_id) throw new Error("Jadwal publikasi tidak terhubung dengan hasil render.");
     const { data: job, error: jobError } = await supabase.from("production_jobs")
-      .select("output_path,title").eq("id", candidate.production_job_id).eq("user_id", candidate.user_id).maybeSingle();
+      .select("output_path,title,thumbnail_path").eq("id", candidate.production_job_id).eq("user_id", candidate.user_id).maybeSingle();
     if (jobError || !job?.output_path) throw new Error("File hasil render tidak ditemukan di Google Drive.");
 
     const tokenResponse = await fetch(`${url}/functions/v1/youtube-oauth`, {
@@ -416,9 +416,30 @@ async function processScheduledPublication() {
         }
       }
     }
+    let thumbnailWarning = null;
+    if (job.thumbnail_path) {
+      const { data: thumbnail, error: thumbnailError } = await supabase.storage.from("kbmusik-thumbnails").download(job.thumbnail_path);
+      if (thumbnailError || !thumbnail) {
+        thumbnailWarning = "Video sudah tayang, tetapi thumbnail otomatis tidak dapat dibaca: " + (thumbnailError?.message || "file tidak ditemukan");
+      } else if (thumbnail.size > 2 * 1024 * 1024 || !["image/jpeg", "image/png"].includes(thumbnail.type)) {
+        thumbnailWarning = "Video sudah tayang, tetapi file thumbnail tidak memenuhi batas YouTube.";
+      } else {
+        const thumbnailResponse = await fetch(
+          "https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=" + encodeURIComponent(videoId),
+          {
+            method: "POST",
+            headers: { Authorization: `Bearer ${tokenPayload.access_token}`, "Content-Type": thumbnail.type },
+            body: new Uint8Array(await thumbnail.arrayBuffer()),
+          },
+        );
+        if (!thumbnailResponse.ok) {
+          thumbnailWarning = "Video sudah tayang, tetapi YouTube gagal memasang thumbnail: " + (await thumbnailResponse.text()).slice(0, 500);
+        }
+      }
+    }
     const { error: finishError } = await supabase.from("youtube_publications").update({
       status: "published", youtube_video_id: videoId, published_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(), last_error: playlistWarning,
+      updated_at: new Date().toISOString(), last_error: [playlistWarning, thumbnailWarning].filter(Boolean).join(" | ") || null,
     }).eq("id", candidate.id);
     if (finishError) throw finishError;
     await supabase.from("youtube_upload_sessions").delete().eq("publication_id", candidate.id);
