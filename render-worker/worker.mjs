@@ -364,14 +364,18 @@ async function processScheduledPublication() {
       });
   }, 2 * 60 * 1000);
   try {
+    console.log(`Publication ${candidate.id}: checking saved upload session.`);
     const { data: savedSession, error: savedSessionError } = await supabase.from("youtube_upload_sessions")
       .select("session_url,file_size").eq("publication_id", candidate.id).maybeSingle();
     if (savedSessionError) throw savedSessionError;
     hasUploadSession = Boolean(savedSession);
+    console.log(`Publication ${candidate.id}: saved session check complete (${hasUploadSession ? "found" : "none"}).`);
     if (!candidate.production_job_id) throw new Error("Jadwal publikasi tidak terhubung dengan hasil render.");
+    console.log(`Publication ${candidate.id}: checking rendered job record.`);
     const { data: job, error: jobError } = await supabase.from("production_jobs")
       .select("output_path,title").eq("id", candidate.production_job_id).eq("user_id", candidate.user_id).maybeSingle();
     if (jobError || !job?.output_path) throw new Error("File hasil render tidak ditemukan di Google Drive.");
+    console.log(`Publication ${candidate.id}: rendered job found; Drive file reference is present.`);
 
     console.log(`Publication ${candidate.id}: requesting YouTube access token.`);
     const tokenResponse = await fetch(`${url}/functions/v1/youtube-oauth`, {
