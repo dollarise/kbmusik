@@ -19,6 +19,8 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: validation-placeholder
         run: npx tsc --noEmit
       - name: Lint
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
         run: npm run lint
       - name: Build application
         env:
