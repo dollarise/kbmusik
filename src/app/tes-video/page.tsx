@@ -119,11 +119,11 @@ export default function TesVideoPage() {
         {error && <div style={{display:"flex",gap:8,alignItems:"center",padding:12,marginTop:14,borderRadius:8,background:"#482727",color:"#ffd0d0",fontSize:12}}><AlertCircle size={16}/>{error}</div>}
 
         {videoUrl && <div style={{marginTop:18,background:"#05080b",borderRadius:10,overflow:"hidden",aspectRatio:"16 / 9",display:"grid",placeItems:"center"}}>
-          <video ref={videoRef} src={videoUrl} muted playsInline preload="metadata" onLoadedMetadata={onLoadedMetadata} onTimeUpdate={handleTimeUpdate} onEnded={()=>{if(playing && loops < TOTAL_LOOPS){const v=videoRef.current;if(v){v.currentTime=0;void v.play();}}}} style={{width:"100%",height:"100%",objectFit:"contain"}}/>
+          <video ref={videoRef} src={videoUrl} muted playsInline preload="metadata" onLoadedMetadata={onLoadedMetadata} onTimeUpdate={handleTimeUpdate} style={{width:"100%",height:"100%",objectFit:"contain"}}/>
         </div>}
 
         <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",marginTop:18}}>
-          <button className="save-button" onClick={()=>void startPreview()} disabled={!validVideo || playing} style={{background:"#6f9e93",border:0,color:"#10201c",opacity:!validVideo||playing?.5:1}}><Play size={15}/> Putar 10×</button>
+          <button className="save-button" onClick={()=>void startPreview()} disabled={!validVideo || playing} style={{background:"#6f9e93",border:0,color:"#10201c",opacity:(!validVideo || playing) ? 0.5 : 1}}><Play size={15}/> Putar 10×</button>
           <button className="refresh-button" onClick={pausePreview} disabled={!playing}><Pause size={15}/> Jeda</button>
           <button className="refresh-button" onClick={resetPreview} disabled={!file}><RotateCcw size={15}/> Ulang dari awal</button>
           {finished && <span style={{display:"inline-flex",alignItems:"center",gap:6,color:"#a9d9bd",fontSize:12}}><CheckCircle2 size={15}/> Selesai 10 pengulangan</span>}
