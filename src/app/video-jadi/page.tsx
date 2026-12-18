@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { ArrowLeft, CheckCircle2, CloudUpload, ImagePlus, Loader2, RadioTower, RefreshCw, Trash2, Youtube, Send } from "lucide-react";
-import { buildScheduleOptions, buildYouTubeDescription, buildYouTubeTags, recommendPlaylistId } from "@/lib/youtube-sop";
+import { buildYouTubeDescription, buildYouTubeTags, recommendPlaylistId } from "@/lib/youtube-sop";
 
 type VideoJob = {
   id: string;
@@ -39,8 +39,6 @@ export default function VideoJadiPage() {
   const [publishDescription, setPublishDescription] = useState("");
   const [publishTags, setPublishTags] = useState("");
   const publishPrivacy = "private" as const;
-  const [allPublications, setAllPublications] = useState<Array<{ scheduled_at: string | null; status: string }>>([]);
-  const [publishAt, setPublishAt] = useState("");
   const [youtubePlaylists, setYoutubePlaylists] = useState<Array<{id:string;title:string;privacyStatus:string}>>([]);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState("");
   const [loadingPlaylists, setLoadingPlaylists] = useState(false);
@@ -92,27 +90,6 @@ export default function VideoJadiPage() {
     setSelectedPlaylistId(recommendPlaylistId(selectedJob.title, youtubePlaylists));
   }, [selectedJob?.id, selectedJob?.title, youtubePlaylists]);
 
-  useEffect(() => {
-    if (!userId) { setAllPublications([]); return; }
-    let active = true;
-    void supabase.from("youtube_publications").select("scheduled_at,status").eq("user_id", userId)
-      .then(({ data, error: scheduleError }) => {
-        if (!active) return;
-        if (scheduleError) setError("Jadwal YouTube gagal diperiksa: " + scheduleError.message);
-        else setAllPublications(data ?? []);
-      });
-    return () => { active = false; };
-  }, [supabase, userId]);
-
-  const scheduleOptions = useMemo(() => selectedJob
-    ? buildScheduleOptions(selectedJob.created_at, allPublications)
-    : [], [selectedJob?.created_at, allPublications]);
-
-  useEffect(() => {
-    if (!scheduleOptions.some((option) => option.value === publishAt)) {
-      setPublishAt(scheduleOptions[0]?.value ?? "");
-    }
-  }, [scheduleOptions, publishAt]);
 
   const loadYoutubePlaylists = useCallback(async () => {
     setLoadingPlaylists(true);
@@ -397,18 +374,9 @@ export default function VideoJadiPage() {
     setDeletingOutput(false);
   }
 
-  async function uploadVideoNow(job: VideoJob, scheduledAt: string) {
+  async function uploadVideoNow(job: VideoJob) {
     if (!userId || !job.output_path || publishing) return;
-    const scheduledDate = new Date(scheduledAt);
-    if (!scheduledAt || Number.isNaN(scheduledDate.getTime()) || scheduledDate.getTime() <= Date.now()) {
-      setError("Pilih Waktu tayang (Eastern Time / WIB) yang masih tersedia.");
-      return;
-    }
-    if (!buildScheduleOptions(job.created_at, allPublications).some((option) => option.value === scheduledDate.toISOString())) {
-      setError("Slot waktu tayang sudah terisi atau tidak sesuai aturan jadwal. Pilih slot lain.");
-      return;
-    }
-    const confirmed = window.confirm("Unggah video ini sebagai Private dan jadwalkan otomatis sesuai Waktu tayang (Eastern Time / WIB) yang dipilih?");
+    const confirmed = window.confirm("Unggah video ini ke YouTube sebagai Private tanpa jadwal tayang otomatis?");
     if (!confirmed) return;
     setPublishing(true); setPublishingJobId(job.id); setError(""); setNotice("");
     const title = job.title.trim();
@@ -423,14 +391,14 @@ export default function VideoJadiPage() {
       setPublishing(false); setPublishingJobId(""); return;
     }
     const { data, error: requestError } = await supabase.functions.invoke("youtube-upload-request", {
-      body: { action: "request_immediate_upload", job_id: job.id, title, scheduled_at: scheduledDate.toISOString(),
+      body: { action: "request_immediate_upload", job_id: job.id, title,
         description: buildYouTubeDescription(job.title),
         tags: buildYouTubeTags(job.title).split(",").map((tag) => tag.trim()).filter(Boolean),
         playlist_id: recommendPlaylistId(job.title, youtubePlaylists) || null },
     });
     if (requestError || !data?.success) setError(data?.error || requestError?.message || "Permintaan upload tidak berhasil dibuat.");
     else {
-      setNotice("Upload dikirim ke antrean. Video akan diunggah Private dan otomatis tayang pada Waktu tayang (Eastern Time / WIB) yang dipilih.");
+      setNotice("Upload dikirim ke antrean. Video akan diunggah sebagai Private tanpa jadwal tayang otomatis.");
       await loadPublicationHistory();
       const { data: states } = await supabase.from("youtube_publications").select("production_job_id,status,youtube_video_id").eq("user_id", userId).order("created_at", { ascending: false });
       setJobPublicationStates(states ?? []);
@@ -506,9 +474,9 @@ export default function VideoJadiPage() {
                 <button className={job.id === selectedId ? "video-row active" : "video-row"} onClick={() => setSelectedId(job.id)}>
                   <span className="video-row-icon"><Youtube size={17}/></span><span className="video-row-copy"><b>{job.title}</b><small>{new Date(job.created_at).toLocaleString("id-ID")}</small></span><span className="done-dot"/>
                 </button>
-                <button className="video-row-upload" type="button" onClick={() => void uploadVideoNow(job, job.id === selectedId ? publishAt : (buildScheduleOptions(job.created_at, allPublications)[0]?.value ?? ""))} disabled={uploaded || inProgress || publishing || !job.output_path}>
+                <button className="video-row-upload" type="button" onClick={() => void uploadVideoNow(job)} disabled={uploaded || inProgress || publishing || !job.output_path}>
                   {publishingJobId === job.id ? <Loader2 className="spin" size={13}/> : uploaded ? <CheckCircle2 size={13}/> : inProgress ? <Loader2 className="spin" size={13}/> : <Send size={13}/>}
-                  {uploaded ? "Sudah diunggah" : inProgress ? "Diproses" : publishingJobId === job.id ? "Mengirim..." : "Upload & jadwalkan"}
+                  {uploaded ? "Sudah diunggah" : inProgress ? "Diproses" : publishingJobId === job.id ? "Mengirim..." : "Upload sekarang"}
                 </button>
               </div>;
             })}</div>
@@ -536,7 +504,7 @@ export default function VideoJadiPage() {
               <label>Playlist YouTube<select value={selectedPlaylistId} onChange={(event) => setSelectedPlaylistId(event.target.value)}><option value="">Jangan masukkan ke playlist</option>{youtubePlaylists.map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.title} · {playlist.privacyStatus}</option>)}</select></label>
               <button type="button" className="refresh-button" onClick={() => void loadYoutubePlaylists()} disabled={loadingPlaylists}>{loadingPlaylists ? <Loader2 className="spin" size={14}/> : <RefreshCw size={14}/>} Muat ulang playlist</button>
               <label>Privasi saat diunggah<input value="Private · otomatis tayang sesuai jadwal" readOnly aria-readonly="true"/></label>
-              <label>Waktu tayang (Eastern Time / WIB)<select value={publishAt} onChange={(event) => setPublishAt(event.target.value)}><option value="">Pilih slot yang tersedia</option>{scheduleOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+              
               <small className="publication-help">Jadwal dimulai minimal 2 hari setelah video dibuat. Maksimal 2 video per tanggal WIB: 06.00 dan 09.00. Jam ET otomatis menyesuaikan daylight saving time.</small>
               
             </div>
