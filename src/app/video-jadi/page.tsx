@@ -304,7 +304,7 @@ export default function VideoJadiPage() {
     }
     const normalizedTitle = publishTitle.trim().replace(/\s+/g, " ").toLocaleLowerCase();
     const { data: existingTitles, error: titleCheckError } = await supabase.from("youtube_publications")
-      .select("id,title,status").eq("user_id", userId).neq("status", "cancelled");
+      .select("id,title,status").eq("user_id", userId);
     if (titleCheckError) {
       setError("Riwayat judul YouTube gagal diperiksa: " + titleCheckError.message);
       setSavingPublication(false);
