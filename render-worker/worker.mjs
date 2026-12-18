@@ -349,6 +349,7 @@ async function processScheduledPublication() {
   }
   if (!claimed) return true;
   candidate = claimed;
+  console.log(`Processing YouTube publication ${candidate.id} (${candidate.title}); attempt ${candidate.attempt_count || 0}.`);
 
   let tempDir = "";
   let hasUploadSession = false;
@@ -372,6 +373,7 @@ async function processScheduledPublication() {
       .select("output_path,title").eq("id", candidate.production_job_id).eq("user_id", candidate.user_id).maybeSingle();
     if (jobError || !job?.output_path) throw new Error("File hasil render tidak ditemukan di Google Drive.");
 
+    console.log(`Publication ${candidate.id}: requesting YouTube access token.`);
     const tokenResponse = await fetch(`${url}/functions/v1/youtube-oauth`, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, apikey: key, "Content-Type": "application/json" },
@@ -379,13 +381,16 @@ async function processScheduledPublication() {
     });
     const tokenPayload = await tokenResponse.json();
     if (!tokenResponse.ok || !tokenPayload.access_token) throw new Error(tokenPayload.error || "Gagal memperoleh akses YouTube.");
+    console.log(`Publication ${candidate.id}: YouTube token ready.`);
 
     tempDir = await mkdtemp(path.join(tmpdir(), "kbmusik-publish-"));
     const videoPath = path.join(tempDir, "video.mp4");
+    console.log(`Publication ${candidate.id}: downloading rendered file from Google Drive.`);
     const driveResponse = await driveRequest({ action: "download", user_id: candidate.user_id, file_id: job.output_path });
     if (!driveResponse.body) throw new Error("Google Drive mengembalikan file kosong.");
     await pipeline(Readable.fromWeb(driveResponse.body), createWriteStream(videoPath));
     const fileSize = (await stat(videoPath)).size;
+    console.log(`Publication ${candidate.id}: Drive download finished (${fileSize} bytes).`);
     if (!fileSize) throw new Error("File video kosong.");
 
     if (candidate.scheduled_at && new Date(candidate.scheduled_at).getTime() <= Date.now()) {
@@ -445,6 +450,7 @@ async function processScheduledPublication() {
         throw new Error("Gagal memeriksa sesi upload YouTube: " + (await probe.text()).slice(0, 1000));
       }
     } else {
+      console.log(`Publication ${candidate.id}: creating YouTube resumable upload session.`);
       const session = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
         method: "POST",
         headers: {
@@ -463,6 +469,7 @@ async function processScheduledPublication() {
       });
       if (saveSessionError) throw saveSessionError;
       hasUploadSession = true;
+      console.log(`Publication ${candidate.id}: YouTube upload session saved; starting transfer.`);
     }
     const chunkSize = 8 * 1024 * 1024;
     for (; start < fileSize;) {
@@ -492,6 +499,7 @@ async function processScheduledPublication() {
       await supabase.from("youtube_publications").update({ upload_progress: 100, updated_at: new Date().toISOString() }).eq("id", candidate.id).eq("status", "uploading");
     }
     const videoId = uploadedVideo?.id;
+    console.log(`Publication ${candidate.id}: YouTube transfer finished.`);
     if (!videoId) throw new Error("YouTube tidak mengembalikan ID video.");
     let playlistWarning = null;
     if (candidate.playlist_id) {
