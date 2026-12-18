@@ -90,11 +90,11 @@ export default function YouTubeLivePage() {
   return (
     <main className="video-page">
       <header className="video-header">
-        <a href="/" className="back-link"><ArrowLeft size={16}/> Studio</a>
+        <a href="/" className="back-link"><ArrowLeft size={16}/> Workspace</a>
         <div className="video-header-title">
           <span className="eyebrow">KBMUSIK / LIVE BROADCAST</span>
-          <h1>YouTube LIVE</h1>
-          <p>Siapkan video dari Google Drive dan jadwalkan siaran otomatis ke Stillora Ambient.</p>
+          <h1>Video Live</h1>
+          <p>Daftar video Google Drive yang tersedia untuk digunakan sebagai sumber siaran LIVE.</p>
         </div>
         <button className="refresh-button" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/> Muat ulang</button>
       </header>
@@ -102,6 +102,26 @@ export default function YouTubeLivePage() {
       {error && <div className="feedback error">{error}</div>}
       {driveNotice && <div className="feedback error">{driveNotice}</div>}
       {notice && <div className="feedback success"><CheckCircle2 size={16}/>{notice}</div>}
+
+      <section className="youtube-publications-panel" style={{ maxWidth: "none", marginBottom: 16 }}>
+        <div className="card-heading">
+          <div><h2>Video yang tersedia untuk LIVE</h2><p>{assets.length} video ditemukan di folder YouTube Google Drive.</p></div>
+          <span className="count-pill">{assets.length}</span>
+        </div>
+        {loading ? <p style={{ color: "var(--muted)", fontSize: 11 }}>Memuat daftar video...</p> :
+          assets.length === 0 ? <p style={{ color: "var(--muted)", fontSize: 11 }}>Belum ada video. Masukkan video yang akan digunakan untuk LIVE ke folder YouTube di Google Drive.</p> :
+          <div style={{ display: "grid", gap: 8 }}>
+            {assets.map((asset) => (
+              <button key={asset.id} type="button" onClick={() => setAssetId(asset.id)}
+                style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", padding: 13, borderRadius: 8, border: assetId === asset.id ? "1px solid #83b7a8" : "1px solid #293744", background: assetId === asset.id ? "#1b2d2b" : "#0f151d", color: "#edf2f7", cursor: "pointer" }}>
+                <Video size={18} color="#a9d3c8"/>
+                <span style={{ flex: 1, minWidth: 0, fontSize: 11, overflowWrap: "anywhere" }}>{asset.name}</span>
+                <span style={{ fontSize: 10, color: assetId === asset.id ? "#b8d9cf" : "#8492a3" }}>{assetId === asset.id ? "Dipilih" : "Pilih video"}</span>
+              </button>
+            ))}
+          </div>
+        }
+      </section>
 
       <section className="youtube-connect-card" style={{ maxWidth: "none", textAlign: "left", padding: 24 }}>
         <div className="youtube-connect-icon" style={{ marginLeft: 0 }}><RadioTower size={28}/></div>
