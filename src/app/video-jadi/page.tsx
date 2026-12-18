@@ -473,7 +473,7 @@ export default function VideoJadiPage() {
               const inProgress = ["upload_requested", "uploading"].includes(publication?.status || "");
               return <div className="video-row-wrap" key={job.id}>
                 <button className={job.id === selectedId ? "video-row active" : "video-row"} onClick={() => setSelectedId(job.id)}>
-                  <span className="video-row-icon"><Youtube size={17}/></span><span className="video-row-copy"><b>{job.title}</b><small>Selesai render: {new Date(job.finished_at || job.created_at).toLocaleString("id-ID")}</small></span><span className="done-dot"/>
+                  <span className="video-row-icon"><Youtube size={17}/></span><span className="video-row-copy"><b>{job.title}</b><span className="video-render-date">Tanggal selesai render: <b>{new Date(job.finished_at || job.created_at).toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" })}</b> · {new Date(job.finished_at || job.created_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })} WIB</span></span><span className="done-dot"/>
                 </button>
                 <button className="video-row-upload" type="button" onClick={() => void uploadVideoNow(job)} disabled={uploaded || inProgress || publishing || !job.output_path}>
                   {publishingJobId === job.id ? <Loader2 className="spin" size={13}/> : uploaded ? <CheckCircle2 size={13}/> : inProgress ? <Loader2 className="spin" size={13}/> : <Send size={13}/>}
