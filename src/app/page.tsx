@@ -157,6 +157,40 @@ export default function YouTubeLivePage() {
       {notice && <div className="feedback success"><CheckCircle2 size={16}/>{notice}</div>}
 
 
+      {!isLivePage && <>
+        <header className="video-header">
+          <div className="video-header-title">
+            <span className="eyebrow">KBMUSIK / PUSTAKA VIDEO</span>
+            <h1>Video Live</h1>
+            <p>Video yang ditambahkan dari menu Video Jadi di Studio akan muncul di pustaka ini.</p>
+          </div>
+          <button className="refresh-button" onClick={() => void load()} disabled={loading}>
+            {loading ? <Loader2 className="spin" size={15}/> : <RefreshCw size={15}/>} Muat ulang
+          </button>
+        </header>
+        <div className="section-heading">
+          <div><h3>Pustaka video</h3><p>{assets.length} video tersedia untuk digunakan pada siaran LIVE.</p></div>
+          <span className="step-tag">VIDEO LIBRARY</span>
+        </div>
+        {loading ? <div className="empty-state"><Loader2 className="spin" size={22}/> Memuat pustaka video...</div> :
+          assets.length === 0 ? <div className="empty-state">
+            Belum ada video di pustaka. Buka Produksi → Video Jadi, lalu klik “Jadikan Video Live” pada video yang ingin digunakan.
+          </div> :
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 14 }}>
+            {assets.map((asset) => (
+              <section key={asset.id} className="youtube-publications-panel" style={{ padding: 18 }}>
+                <div className="youtube-connect-icon" style={{ marginLeft: 0 }}><Video size={24}/></div>
+                <h2 style={{ fontSize: 15, lineHeight: 1.5, overflowWrap: "anywhere" }}>{asset.name}</h2>
+                <p style={{ color: "var(--muted)", fontSize: 12 }}>{asset.mime_type || "Video"}{asset.duration_seconds ? " · " + Math.round(asset.duration_seconds / 60) + " menit" : ""}</p>
+                <a className="youtube-connect-button" href="/live" style={{ display: "inline-flex", textDecoration: "none", marginTop: 8 }}>
+                  <RadioTower size={15}/> Gunakan untuk LIVE
+                </a>
+              </section>
+            ))}
+          </div>
+        }
+      </>}
+ 
       {isLivePage && <>
       <section className="youtube-connect-card" style={{ maxWidth: "none", textAlign: "left", padding: 24 }}>
         <div className="youtube-connect-icon" style={{ marginLeft: 0 }}><RadioTower size={28}/></div>
