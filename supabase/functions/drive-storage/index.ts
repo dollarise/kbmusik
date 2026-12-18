@@ -167,6 +167,10 @@ Deno.serve(async (req: Request) => {
       });
       const updated = await updateResponse.json();
       if (!updateResponse.ok) return json({ error: updated.error?.message || "Penanda Video Live gagal disimpan di Google Drive." }, updateResponse.status);
+      const { error: markError } = await admin.from("production_jobs")
+        .update({ live_selected_at: new Date().toISOString() })
+        .eq("id", jobId).eq("user_id", userId);
+      if (markError) throw new Error("Video sudah ditandai untuk LIVE, tetapi daftar Video Jadi gagal diperbarui: " + markError.message);
       return json({ success: true, file_id: fileId, name: updated.name || file.name });
     }
     if (action === "delete_published_output" && !isWorker) {
