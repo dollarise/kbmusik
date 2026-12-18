@@ -9,7 +9,7 @@ const DRIVE_CLIENT_ID = Deno.env.get("DRIVE_CLIENT_ID")!;
 const DRIVE_CLIENT_SECRET = Deno.env.get("DRIVE_CLIENT_SECRET")!;
 const TOKEN_ENCRYPTION_KEY = Deno.env.get("TOKEN_ENCRYPTION_KEY") || "";
 const APP_BASE_URL = Deno.env.get("APP_BASE_URL") || "https://kbmusik.web.id";
-const LIVE_STREAMER_URL = (Deno.env.get("LIVE_STREAMER_URL") || "").replace(/\/$/, "");
+const LIVE_STREAMER_URL = (Deno.env.get("LIVE_STREAMER_URL") || "https://kbmusik-live-production.up.railway.app").replace(/\/$/, "");
 const LIVE_CONTROL_TOKEN = Deno.env.get("LIVE_CONTROL_TOKEN") || "";
 
 const SCOPES = {
