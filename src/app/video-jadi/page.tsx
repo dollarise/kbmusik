@@ -264,6 +264,84 @@ export default function VideoJadiPage() {
     setSaving(false);
   }
 
+  async function addTextToThumbnail() {
+    if (!selectedJob || !previewUrl || saving) return;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(previewUrl);
+      if (!response.ok) throw new Error("Thumbnail gagal dibaca.");
+      const sourceBlob = await response.blob();
+      const bitmap = await createImageBitmap(sourceBlob);
+      const canvas = document.createElement("canvas");
+      canvas.width = 1280;
+      canvas.height = 720;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Browser tidak mendukung pengolahan thumbnail.");
+
+      const scale = Math.max(canvas.width / bitmap.width, canvas.height / bitmap.height);
+      const drawWidth = bitmap.width * scale;
+      const drawHeight = bitmap.height * scale;
+      ctx.drawImage(bitmap, (canvas.width - drawWidth) / 2, (canvas.height - drawHeight) / 2, drawWidth, drawHeight);
+      bitmap.close();
+
+      const words = selectedJob.title.trim().split(/\\s+/);
+      const lines: string[] = [];
+      let line = "";
+      ctx.font = "800 58px Arial, sans-serif";
+      for (const word of words) {
+        const candidate = line ? line + " " + word : word;
+        if (ctx.measureText(candidate).width > 1040 && line) {
+          lines.push(line);
+          line = word;
+        } else line = candidate;
+      }
+      if (line) lines.push(line);
+      const displayLines = lines.slice(0, 2);
+      if (lines.length > 2) displayLines[1] = displayLines[1].replace(/[.!?]?$/, "…");
+      const textWidth = Math.max(...displayLines.map((value) => ctx.measureText(value).width));
+      const boxWidth = Math.min(1120, textWidth + 64);
+      const boxHeight = displayLines.length * 68 + 40;
+      const boxX = 56;
+      const boxY = canvas.height - boxHeight - 54;
+
+      const pixels = ctx.getImageData(boxX, boxY, Math.max(1, Math.floor(boxWidth)), Math.max(1, Math.floor(boxHeight))).data;
+      let luminance = 0;
+      let samples = 0;
+      for (let i = 0; i < pixels.length; i += 4 * 24) {
+        luminance += 0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2];
+        samples++;
+      }
+      const averageLuminance = samples ? luminance / samples : 0;
+      const backgroundAlpha = averageLuminance > 145 ? 0.68 : averageLuminance > 85 ? 0.52 : 0.34;
+
+      ctx.fillStyle = `rgba(0, 0, 0, ${backgroundAlpha})`;
+      ctx.beginPath();
+      ctx.roundRect(boxX, boxY, boxWidth, boxHeight, 18);
+      ctx.fill();
+      ctx.font = "800 58px Arial, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#ffffff";
+      ctx.shadowColor = "rgba(0,0,0,0.8)";
+      ctx.shadowBlur = 8;
+      displayLines.forEach((value, index) => ctx.fillText(value, boxX + 32, boxY + 40 + index * 68, 1050));
+      ctx.shadowBlur = 0;
+
+      const outputBlob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Thumbnail gagal dibuat.")), "image/jpeg", 0.9);
+      });
+      if (outputBlob.size > MAX_BYTES) throw new Error("Ukuran thumbnail hasil teks melebihi 2 MB.");
+      chooseFile(new File([outputBlob], "thumbnail-text.jpg", { type: "image/jpeg" }));
+      setNotice("Teks berhasil ditambahkan ke pratinjau. Tekan Simpan thumbnail untuk menyimpan perubahan.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Gagal menambahkan teks pada thumbnail.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function deletePublishedOutput() {
     if (!selectedJob?.output_path || !youtubeVideoId || deletingOutput) return;
     const confirmed = window.confirm("Hapus file MP4 hasil render dari Google Drive? Video yang sudah tayang di YouTube tidak akan terhapus.");
@@ -447,6 +525,7 @@ export default function VideoJadiPage() {
               {previewUrl ? <img src={previewUrl} alt="Pratinjau thumbnail video"/> : <div className="preview-placeholder"><ImagePlus size={30}/><b>Belum ada thumbnail</b><span>Tambahkan gambar 16:9 dengan teks atau identitas visual.</span></div>}
             </div>
             <div className="file-rules"><span>JPG / PNG</span><span>Maksimal 2 MB</span><span>Disimpan privat</span></div>
+            <button className="refresh-button" type="button" onClick={() => void addTextToThumbnail()} disabled={!previewUrl || saving}>{saving ? <Loader2 className="spin" size={15}/> : <ImagePlus size={15}/>} Tambahkan teks judul pada thumbnail</button>
             <label className="upload-zone"><CloudUpload size={19}/><span><b>{file ? file.name : savedPath ? "Ganti thumbnail" : "Pilih thumbnail dari komputer"}</b><small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · siap disimpan` : "Klik untuk memilih gambar"}</small></span><input type="file" accept="image/jpeg,image/png" onChange={(event) => chooseFile(event.target.files?.[0])}/></label>
             <div className="thumbnail-actions"><button className="save-button" onClick={() => void saveThumbnail()} disabled={!file || saving}>{saving ? <Loader2 className="spin" size={16}/> : <CheckCircle2 size={16}/>} Simpan thumbnail</button><button className="delete-button" onClick={() => void removeThumbnail()} disabled={!savedPath || saving}><Trash2 size={15}/> Hapus</button></div>
             <div className="youtube-note"><Youtube size={17}/><span><b>Publikasi thumbnail</b><small>{youtubeVideoId ? "Video YouTube sudah terdeteksi. Kirim thumbnail yang tersimpan langsung ke channel." : "Thumbnail dapat dikirim setelah video ini memiliki ID video YouTube dan channel sudah terhubung."}</small></span></div>
