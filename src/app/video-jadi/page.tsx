@@ -408,7 +408,7 @@ export default function VideoJadiPage() {
       setError("Slot waktu tayang sudah terisi atau tidak sesuai aturan jadwal. Pilih slot lain.");
       return;
     }
-    const confirmed = window.confirm("Unggah video ini ke YouTube sekarang sebagai Private? Jika video sudah memiliki jadwal, jadwal tayangnya tetap dipertahankan. Jika belum ada jadwal, video akan tetap Private sampai diterbitkan melalui YouTube Studio.");
+    const confirmed = window.confirm("Unggah video ini sebagai Private dan jadwalkan otomatis sesuai Waktu tayang (Eastern Time / WIB) yang dipilih?");
     if (!confirmed) return;
     setPublishing(true); setPublishingJobId(job.id); setError(""); setNotice("");
     const title = job.title.trim();
@@ -508,7 +508,7 @@ export default function VideoJadiPage() {
                 </button>
                 <button className="video-row-upload" type="button" onClick={() => void uploadVideoNow(job, job.id === selectedId ? publishAt : (buildScheduleOptions(job.created_at, allPublications)[0]?.value ?? ""))} disabled={uploaded || inProgress || publishing || !job.output_path}>
                   {publishingJobId === job.id ? <Loader2 className="spin" size={13}/> : uploaded ? <CheckCircle2 size={13}/> : inProgress ? <Loader2 className="spin" size={13}/> : <Send size={13}/>}
-                  {uploaded ? "Sudah diunggah" : inProgress ? "Diproses" : publishingJobId === job.id ? "Mengirim..." : "Upload sekarang"}
+                  {uploaded ? "Sudah diunggah" : inProgress ? "Diproses" : publishingJobId === job.id ? "Mengirim..." : "Upload & jadwalkan"}
                 </button>
               </div>;
             })}</div>
