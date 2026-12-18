@@ -5,9 +5,9 @@ import { AudioWaveform, Clapperboard, CloudUpload, Clock3, FolderOpen, Gauge, Ra
 import { createClient } from "@/lib/supabase/client";
 
 const nav = [
-  { label: "Video Live", icon: RadioTower },
-  { label: "Pengaturan", icon: Settings2 },
-  { label: "Login", icon: LogIn },
+  { label: "Video Live", icon: RadioTower, active: false },
+  { label: "Pengaturan", icon: Settings2, active: false },
+  { label: "Login", icon: LogIn, active: false },
 ];
 const durations = [1, 2, 3, 4, 5, 6, 8];
 
