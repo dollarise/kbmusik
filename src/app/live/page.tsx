@@ -23,6 +23,7 @@ export default function YouTubeLivePage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [driveNotice, setDriveNotice] = useState("");
   const [notice, setNotice] = useState("");
   const [assetId, setAssetId] = useState("");
   const [title, setTitle] = useState("");
@@ -38,6 +39,7 @@ export default function YouTubeLivePage() {
     else {
       setAssets(data.assets || []);
       setSessions(data.sessions || []);
+      setDriveNotice(data.drive_notice || "");
       if (!assetId && data.assets?.length) setAssetId(data.assets[0].id);
     }
     setLoading(false);
@@ -98,6 +100,7 @@ export default function YouTubeLivePage() {
       </header>
 
       {error && <div className="feedback error">{error}</div>}
+      {driveNotice && <div className="feedback error">{driveNotice}</div>}
       {notice && <div className="feedback success"><CheckCircle2 size={16}/>{notice}</div>}
 
       <section className="youtube-connect-card" style={{ maxWidth: "none", textAlign: "left", padding: 24 }}>
