@@ -87,12 +87,26 @@ Deno.serve(async (req: Request) => {
       ? body.tags.map((tag: unknown) => String(tag).trim()).filter(Boolean).slice(0, 30)
       : [];
     const playlistId = body.playlist_id ? String(body.playlist_id) : null;
+    const scheduledAt = String(body.scheduled_at || "");
+    const scheduledDate = new Date(scheduledAt);
+    if (!scheduledAt || Number.isNaN(scheduledDate.getTime()) || scheduledDate.getTime() <= Date.now()) {
+      return json({ error: "Waktu tayang wajib dipilih dan harus masih akan datang." }, 400);
+    }
+    const { data: reservedRows, error: reservedError } = await admin.from("youtube_publications")
+      .select("production_job_id,scheduled_at,status").eq("user_id", userId)
+      .in("status", ["scheduled", "upload_requested", "uploading", "uploaded_scheduled"]);
+    if (reservedError) return json({ error: "Slot waktu tayang gagal diperiksa: " + reservedError.message }, 500);
+    const slotTaken = (reservedRows || []).some((row) =>
+      row.production_job_id !== jobId && row.scheduled_at &&
+      new Date(row.scheduled_at).getTime() === scheduledDate.getTime()
+    );
+    if (slotTaken) return json({ error: "Slot Waktu tayang tersebut sudah digunakan. Pilih slot lain." }, 409);
 
     if (existing) {
       const { data: updated, error: updateError } = await admin.from("youtube_publications")
         .update({
           title, description, tags, playlist_id: playlistId, privacy_status: "private",
-          scheduled_at: existing.status === "failed" && (!existing.scheduled_at || new Date(existing.scheduled_at).getTime() <= Date.now()) ? null : existing.scheduled_at,
+          scheduled_at: scheduledDate.toISOString(),
           status: "upload_requested", last_error: null, updated_at: new Date().toISOString(),
         })
         .eq("id", existing.id).eq("user_id", userId).is("youtube_video_id", null)
@@ -109,7 +123,7 @@ Deno.serve(async (req: Request) => {
       tags,
       playlist_id: playlistId,
       privacy_status: "private",
-      scheduled_at: null,
+      scheduled_at: scheduledDate.toISOString(),
       status: "upload_requested",
       idempotency_key: crypto.randomUUID(),
     }).select("id,status,scheduled_at").single();
