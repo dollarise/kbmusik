@@ -414,7 +414,6 @@ async function processScheduledPublication() {
       privacyStatus: "private",
       selfDeclaredMadeForKids: false,
       containsSyntheticMedia: true,
-      ...(candidate.scheduled_at ? { publishAt: candidate.scheduled_at } : {}),
     };
     const metadata = {
       snippet: {
@@ -537,7 +536,7 @@ async function processScheduledPublication() {
       }
     }
     const { error: finishError } = await supabase.from("youtube_publications").update({
-      status: candidate.scheduled_at ? "uploaded_scheduled" : "uploaded_private",
+      status: "uploaded_private",
       youtube_video_id: videoId, uploaded_at: new Date().toISOString(),
       updated_at: new Date().toISOString(), last_error: playlistWarning,
     }).eq("id", candidate.id);
