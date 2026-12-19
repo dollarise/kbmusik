@@ -1,6 +1,12 @@
 name: KBMusik Shorts Worker
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "shorts-worker/**"
+      - ".github/workflows/shorts-worker.yml"
   schedule:
     - cron: "*/5 * * * *"
 concurrency:
