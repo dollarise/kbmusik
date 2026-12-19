@@ -32,7 +32,7 @@ export default function YouTubeShortsPage() {
   const active = series.find((item) => item.id === selected) ?? series[0];
   const supabase = createClient();
 
-  async function uploadScene(key: string, file: File) {
+  async function uploadScene(key: string, file: File): Promise<string> {
     if (!file.type.startsWith("video/")) throw new Error("File " + key + " harus berupa video.");
     if (file.size > 50 * 1024 * 1024 * 1024) throw new Error("Ukuran video melebihi batas 50 GB.");
     const safeName = ("shorts-" + key + "-" + file.name).normalize("NFKD").replace(/[^a-zA-Z0-9._-]+/g, "-").slice(0, 220);
@@ -93,7 +93,11 @@ export default function YouTubeShortsPage() {
     try {
       const sceneIds: Record<string,string> = {};
       for (const scene of scenes) {
-        sceneIds[scene.key] = files[scene.key] ? await uploadScene(scene.key, files[scene.key]!) : uploaded[scene.key]!.driveId;
+        const existingId = uploaded[scene.key]?.driveId;
+        const selectedFile = files[scene.key];
+        const driveId = existingId || (selectedFile ? await uploadScene(scene.key, selectedFile) : "");
+        if (!driveId) throw new Error("ID file Google Drive untuk pilihan " + scene.key + " tidak ditemukan.");
+        sceneIds[scene.key] = driveId;
       }
       setProgress(100);
       setStatus({type:"info",text:"Membuat antrean render Shorts terpisah…"});
