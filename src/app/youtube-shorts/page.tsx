@@ -68,7 +68,10 @@ export default function YouTubeShortsPage() {
       } else {
         const assets = (data ?? []) as MusicAsset[];
         setMusicAssets(assets);
-        if (assets.length) setSelectedMusicId(current => current || assets[0].storage_path);
+        if (assets.length) {
+          setSelectedMusicId(current => current || assets[0].storage_path);
+          setMusicAnalysis(assets[0].metadata?.audio_analysis as AudioAnalysis | undefined ?? null);
+        }
       }
       setMusicLoading(false);
     };
