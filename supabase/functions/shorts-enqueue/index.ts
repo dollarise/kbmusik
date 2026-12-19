@@ -39,6 +39,10 @@ Deno.serve(async (req: Request) => {
     if (new Set([scenes.A, scenes.B, scenes.C]).size !== 3) {
       return json({ error: "Setiap pilihan harus menggunakan file video yang berbeda." }, 400);
     }
+    const musicDriveId = body?.music_drive_id;
+    if (typeof musicDriveId !== "string" || musicDriveId.length < 5) {
+      return json({ error: "Musik latar wajib dipilih agar Shorts memiliki audio." }, 400);
+    }
 
     const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
       auth: { autoRefreshToken: false, persistSession: false },
@@ -47,7 +51,7 @@ Deno.serve(async (req: Request) => {
       .from("media_assets")
       .select("id,storage_path,asset_type,metadata")
       .eq("user_id", userId)
-      .in("storage_path", [scenes.A, scenes.B, scenes.C]);
+      .in("storage_path", [scenes.A, scenes.B, scenes.C, musicDriveId]);
     if (assetError) throw assetError;
     const byId = new Map((assets || []).map((asset) => [asset.storage_path, asset]));
     for (const key of ["A", "B", "C"]) {
@@ -59,10 +63,16 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    const musicAsset = byId.get(musicDriveId);
+    const musicMetadata = musicAsset?.metadata && typeof musicAsset.metadata === "object" ? musicAsset.metadata as Record<string, unknown> : {};
+    if (!musicAsset || musicAsset.asset_type !== "audio" || musicMetadata.provider !== "google_drive") {
+      return json({ error: "Musik latar tidak ditemukan atau bukan file audio Google Drive milik akun ini." }, 403);
+    }
     const { data: job, error: insertError } = await admin.from("shorts_jobs").insert({
       user_id: userId,
       title: "Choose Your Escape",
       scene_drive_ids: { A: scenes.A, B: scenes.B, C: scenes.C },
+      music_drive_id: musicDriveId,
       status: "queued",
       progress: 0,
     }).select("id,title,status,progress,created_at").single();
