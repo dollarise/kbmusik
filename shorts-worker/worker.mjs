@@ -98,8 +98,8 @@ async function render(job) {
     await updateJob(job.id, { progress: 10 });
     const introText = path.join(dir, "intro.txt");
     const outroText = path.join(dir, "outro.txt");
-    await writeFile(introText, "You can escape to\\nONE place tonight...", "utf8");
-    await writeFile(outroText, "A, B, or C?\\nTell us in the comments!", "utf8");
+    await writeFile(introText, "You can escape to\nONE place tonight...", "utf8");
+    await writeFile(outroText, "A, B, or C?\nTell us in the comments!", "utf8");
     const font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
     const filters = [
       "[2:v]split=2[cscene][coutro]",
