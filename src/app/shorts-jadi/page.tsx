@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Clapperboard, ExternalLink, LoaderCircle, Play, RefreshCw, Video, X } from "lucide-react";
+import { Clapperboard, ExternalLink, LoaderCircle, Play, RefreshCw, Video, X, Trash2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 type ShortJob = {
@@ -16,6 +16,7 @@ export default function ShortsJadiPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [playingJobId, setPlayingJobId] = useState<string | null>(null);
+  const [deletingJobId, setDeletingJobId] = useState<string | null>(null);
 
   const loadJobs = useCallback(async () => {
     setError("");
@@ -40,6 +41,22 @@ export default function ShortsJadiPage() {
     }, 10000);
     return () => window.clearInterval(timer);
   }, [loadJobs]);
+
+  const deleteShort = async (job: ShortJob) => {
+    if (!window.confirm("Hapus Short \"" + (job.title || "YouTube Shorts") + "\" dari daftar dan pindahkan file-nya ke Sampah Google Drive?")) return;
+    setDeletingJobId(job.id);
+    setError("");
+    const { data, error: deleteError } = await supabase.functions.invoke("drive-storage", {
+      body: { action: "delete_short_output", job_id: job.id },
+    });
+    if (deleteError || data?.error) {
+      setError("Short gagal dihapus: " + (data?.error || deleteError?.message || "Terjadi kesalahan."));
+    } else {
+      setJobs(current => current.filter(item => item.id !== job.id));
+      if (playingJobId === job.id) setPlayingJobId(null);
+    }
+    setDeletingJobId(null);
+  };
 
   const dateLabel = (value: string) => new Date(value).toLocaleString("id-ID", {
     dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta",
@@ -112,6 +129,14 @@ export default function ShortsJadiPage() {
                     />
                   </div>
                 )}
+                <div style={{display:"flex",justifyContent:"flex-end"}}>
+                  <button type="button" className="secondary" onClick={() => void deleteShort(job)}
+                    disabled={deletingJobId === job.id || job.status === "processing" || job.status === "queued"}
+                    style={{display:"inline-flex",alignItems:"center",gap:7,color:"#d97777"}}>
+                    {deletingJobId === job.id ? <LoaderCircle size={13} className="spin"/> : <Trash2 size={13}/>}
+                    {deletingJobId === job.id ? "Menghapus…" : "Hapus Short"}
+                  </button>
+                </div>
                 {job.status === "failed" && job.error_message && <p style={{fontSize:12,color:"#e59a9a",margin:0}}>{job.error_message}</p>}
               </article>
             ))}
