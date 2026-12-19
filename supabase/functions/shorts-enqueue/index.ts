@@ -32,9 +32,10 @@ Deno.serve(async (req: Request) => {
 
   try {
     const body = await req.json();
+    const seriesId = body?.series_id === "transform" ? "transform" : "choose";
     const scenes = body?.scene_drive_ids;
     if (!scenes || typeof scenes !== "object" || !["A", "B", "C"].every((key) => typeof scenes[key] === "string" && scenes[key].length > 5)) {
-      return json({ error: "Tiga video Flow pilihan A, B, dan C wajib tersedia." }, 400);
+      return json({ error: seriesId === "transform" ? "Video BEFORE, TRANSFORMATION, dan AFTER wajib tersedia." : "Tiga video Flow pilihan A, B, dan C wajib tersedia." }, 400);
     }
     if (new Set([scenes.A, scenes.B, scenes.C]).size !== 3) {
       return json({ error: "Setiap pilihan harus menggunakan file video yang berbeda." }, 400);
@@ -58,7 +59,7 @@ Deno.serve(async (req: Request) => {
       const asset = byId.get(scenes[key]);
       const metadata = asset?.metadata && typeof asset.metadata === "object" ? asset.metadata as Record<string, unknown> : {};
       if (!asset || asset.asset_type !== "video" || metadata.provider !== "google_drive" ||
-          metadata.workflow !== "youtube_shorts" || metadata.series !== "choose" || metadata.scene !== key) {
+          metadata.workflow !== "youtube_shorts" || metadata.series !== seriesId || metadata.scene !== key) {
         return json({ error: `File pilihan ${key} tidak ditemukan atau bukan aset Shorts milik akun ini.` }, 403);
       }
     }
@@ -70,7 +71,7 @@ Deno.serve(async (req: Request) => {
     }
     const { data: job, error: insertError } = await admin.from("shorts_jobs").insert({
       user_id: userId,
-      title: "Choose Your Escape",
+      title: seriesId === "transform" ? "Satisfying Transformations" : "Choose Your Escape",\n      series_id: seriesId,
       scene_drive_ids: { A: scenes.A, B: scenes.B, C: scenes.C },
       music_drive_id: musicDriveId,
       status: "queued",
