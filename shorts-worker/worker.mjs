@@ -89,12 +89,10 @@ async function render(job) {
     const out = path.join(dir, "shorts.mp4");
     await download(job.user_id, ids.A, a); await download(job.user_id, ids.B, b); await download(job.user_id, ids.C, c);
     const inputs = ["-i", a, "-i", b, "-i", c];
-    let audioPath = "";
-    if (job.music_drive_id) {
-      audioPath = path.join(dir, "music.audio");
-      await download(job.user_id, job.music_drive_id, audioPath);
-      inputs.push("-stream_loop", "-1", "-i", audioPath);
-    }
+    if (!job.music_drive_id) throw new Error("Musik latar belum dipilih; render dibatalkan agar Shorts tidak tanpa suara.");
+    const audioPath = path.join(dir, "music.audio");
+    await download(job.user_id, job.music_drive_id, audioPath);
+    inputs.push("-stream_loop", "-1", "-i", audioPath);
     await updateJob(job.id, { progress: 10 });
     const introText = path.join(dir, "intro.txt");
     const outroText = path.join(dir, "outro.txt");
@@ -111,7 +109,7 @@ async function render(job) {
       "[v3][v0][v1][v2][v4]concat=n=5:v=1:a=0,format=yuv420p[vout]",
     ];
     const args = ["-hide_banner", "-y", ...inputs, "-filter_complex", filters.join(";"), "-map", "[vout]"];
-    if (audioPath) args.push("-map", "3:a:0", "-af", "atrim=duration=22,asetpts=PTS-STARTPTS,afade=t=out:st=21:d=1", "-c:a", "aac", "-b:a", "160k");
+    args.push("-map", "3:a:0", "-af", "volume=0.28,atrim=duration=22,asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.5,afade=t=out:st=21:d=1", "-c:a", "aac", "-b:a", "160k");
     args.push("-t", "22", "-c:v", "libx264", "-preset", process.env.FFMPEG_PRESET || "veryfast", "-crf", "24", "-movflags", "+faststart", out);
     await ffmpeg(args);
     await updateJob(job.id, { progress: 75 });
