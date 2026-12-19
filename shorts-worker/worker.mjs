@@ -92,7 +92,7 @@ async function render(job) {
     if (!job.music_drive_id) throw new Error("Musik latar belum dipilih; render dibatalkan agar Shorts tidak tanpa suara.");
     const audioPath = path.join(dir, "music.audio");
     await download(job.user_id, job.music_drive_id, audioPath);
-    inputs.push("-stream_loop", "-1", "-i", audioPath);
+    const musicStart = Math.max(0, Math.min(Number(job.music_start_seconds) || 0, 3600));\n    inputs.push("-ss", String(musicStart), "-stream_loop", "-1", "-i", audioPath);
     await updateJob(job.id, { progress: 10 });
     const introText = path.join(dir, "intro.txt");
     const outroText = path.join(dir, "outro.txt");
