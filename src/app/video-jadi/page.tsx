@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { ArrowLeft, CheckCircle2, CloudUpload, ImagePlus, Loader2, RadioTower, RefreshCw, Trash2, Youtube, Send } from "lucide-react";
+import { CheckCircle2, CloudUpload, ImagePlus, Loader2, RadioTower, RefreshCw, Trash2, Youtube, Send } from "lucide-react";
 import { buildYouTubeDescription, buildYouTubeTags, recommendPlaylistId } from "@/lib/youtube-sop";
 
 type VideoJob = {
@@ -458,7 +458,6 @@ export default function VideoJadiPage() {
   return (
     <main className="video-page">
       <header className="video-header">
-        <a href="/" className="back-link"><ArrowLeft size={16}/> Studio</a>
         <div className="video-header-title"><span className="eyebrow">LIBRARY / OUTPUT</span><h1>Video Jadi</h1><p>Kelola hasil render dan siapkan thumbnail YouTube untuk setiap video.</p></div>
         <button className="refresh-button" onClick={() => void loadJobs()} disabled={loading}><RefreshCw size={15}/> Muat ulang</button>
       </header>
