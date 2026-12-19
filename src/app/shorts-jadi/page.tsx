@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Clapperboard, ExternalLink, LoaderCircle, RefreshCw, Video } from "lucide-react";
+import { Clapperboard, ExternalLink, LoaderCircle, Play, RefreshCw, Video, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 type ShortJob = {
@@ -15,6 +15,7 @@ export default function ShortsJadiPage() {
   const [jobs, setJobs] = useState<ShortJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [playingJobId, setPlayingJobId] = useState<string | null>(null);
 
   const loadJobs = useCallback(async () => {
     setError("");
@@ -90,9 +91,27 @@ export default function ShortsJadiPage() {
                 </div>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}>
                   <span style={{fontSize:11,color:"var(--muted)"}}>{job.progress || 0}% · {job.finished_at ? "Selesai " + dateLabel(job.finished_at) : statusLabel(job.status)}</span>
-                  {job.status === "completed" && job.output_drive_id &&
-                    <a href={"https://drive.google.com/file/d/"+job.output_drive_id+"/view"} target="_blank" rel="noreferrer" className="secondary" style={{display:"inline-flex",alignItems:"center",gap:7}}>Buka video <ExternalLink size={13}/></a>}
+                  {job.status === "completed" && job.output_drive_id && (
+                    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+                      <button type="button" className="secondary" onClick={() => setPlayingJobId(playingJobId === job.id ? null : job.id)} style={{display:"inline-flex",alignItems:"center",gap:7}}>
+                        {playingJobId === job.id ? <X size={13}/> : <Play size={13}/>}
+                        {playingJobId === job.id ? "Tutup pemutar" : "Tonton di sini"}
+                      </button>
+                      <a href={"https://drive.google.com/file/d/"+job.output_drive_id+"/view"} target="_blank" rel="noreferrer" className="secondary" style={{display:"inline-flex",alignItems:"center",gap:7}}>Buka Google Drive <ExternalLink size={13}/></a>
+                    </div>
+                  )}
                 </div>
+                {job.status === "completed" && job.output_drive_id && playingJobId === job.id && (
+                  <div style={{width:"100%",aspectRatio:"9 / 16",maxWidth:360,margin:"4px auto 0",background:"#000",borderRadius:10,overflow:"hidden"}}>
+                    <iframe
+                      src={"https://drive.google.com/file/d/"+job.output_drive_id+"/preview"}
+                      title={"Pemutar video "+(job.title || "YouTube Shorts")}
+                      allow="autoplay; fullscreen"
+                      allowFullScreen
+                      style={{width:"100%",height:"100%",border:0}}
+                    />
+                  </div>
+                )}
                 {job.status === "failed" && job.error_message && <p style={{fontSize:12,color:"#e59a9a",margin:0}}>{job.error_message}</p>}
               </article>
             ))}
