@@ -19,11 +19,15 @@ const scenes = [
 ];
 
 type Uploaded = { name: string; driveId: string; size: number };
+type MusicAsset = { id: string; name: string; storage_path: string; mime_type: string | null };
 
 export default function YouTubeShortsPage() {
   const [selected, setSelected] = useState(series[0].id);
   const [files, setFiles] = useState<Record<string, File | null>>({ A: null, B: null, C: null });
   const [uploaded, setUploaded] = useState<Record<string, Uploaded>>({});
+  const [musicAssets, setMusicAssets] = useState<MusicAsset[]>([]);
+  const [selectedMusicId, setSelectedMusicId] = useState("");
+  const [musicLoading, setMusicLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState<{type:"success"|"error"|"info";text:string}|null>(null);
@@ -31,6 +35,34 @@ export default function YouTubeShortsPage() {
   const refs = useRef<Record<string, HTMLInputElement|null>>({ A:null, B:null, C:null });
   const active = series.find((item) => item.id === selected) ?? series[0];
   const supabase = createClient();
+  useEffect(() => {
+    let active = true;
+    const loadMusic = async () => {
+      setMusicLoading(true);
+      const { data: auth } = await supabase.auth.getUser();
+      if (!auth.user) {
+        if (active) { setMusicAssets([]); setMusicLoading(false); }
+        return;
+      }
+      const { data, error } = await supabase.from("media_assets")
+        .select("id,name,storage_path,mime_type")
+        .eq("user_id", auth.user.id)
+        .eq("asset_type", "audio")
+        .order("created_at", { ascending: false });
+      if (!active) return;
+      if (error) {
+        setStatus({ type: "error", text: "Daftar musik gagal dimuat: " + error.message });
+        setMusicAssets([]);
+      } else {
+        const assets = (data ?? []) as MusicAsset[];
+        setMusicAssets(assets);
+        if (assets.length) setSelectedMusicId(current => current || assets[0].storage_path);
+      }
+      setMusicLoading(false);
+    };
+    void loadMusic();
+    return () => { active = false; };
+  }, []);
 
   async function uploadScene(key: string, file: File): Promise<string> {
     if (!file.type.startsWith("video/")) throw new Error("File " + key + " harus berupa video.");
@@ -88,6 +120,7 @@ export default function YouTubeShortsPage() {
       setStatus({type:"error",text:"Lengkapi ketiga video Flow pilihan A, B, dan C sebelum membuat Shorts."});
       return;
     }
+    if (!selectedMusicId) { setStatus({type:"error",text:"Pilih musik latar sebelum membuat Shorts agar hasil video memiliki suara."}); return; }
     setBusy(true); setProgress(0); setCurrentJob(null);
     setStatus({type:"info",text:"Menyimpan video Flow ke Google Drive…"});
     try {
@@ -102,7 +135,7 @@ export default function YouTubeShortsPage() {
       setProgress(100);
       setStatus({type:"info",text:"Membuat antrean render Shorts terpisah…"});
       const { data, error } = await supabase.functions.invoke("shorts-enqueue", {
-        body: { scene_drive_ids: sceneIds },
+        body: { scene_drive_ids: sceneIds, music_drive_id: selectedMusicId },
       });
       if (error) throw error;
       if (!data?.success || !data?.job?.id) throw new Error(data?.error || "Antrean Shorts gagal dibuat.");
@@ -178,6 +211,15 @@ export default function YouTubeShortsPage() {
             {files[scene.key]&&<small style={{color:"var(--muted)"}}>{formatSize(files[scene.key]!.size)}</small>}
           </div>)}
         </div>
+        <div style={{marginTop:16,border:"1px solid var(--line)",borderRadius:10,padding:14}}>
+          <span className="eyebrow">LANGKAH 02 / MUSIK LATAR</span>
+          <h3 style={{fontSize:15,margin:"7px 0 5px"}}>Pilih musik untuk Shorts</h3>
+          <p style={{fontSize:11,color:"var(--muted)",margin:"0 0 12px"}}>Musik dari koleksi audio akunmu akan digabungkan ke video final selama 22 detik.</p>
+          <select value={selectedMusicId} onChange={e=>setSelectedMusicId(e.target.value)} disabled={busy||musicLoading||musicAssets.length===0} style={{width:"100%",maxWidth:520,padding:"10px 12px",borderRadius:8,border:"1px solid var(--line)",background:"var(--surface)",color:"var(--text)"}}>
+            {musicLoading ? <option value="">Memuat koleksi musik…</option> : musicAssets.length===0 ? <option value="">Belum ada musik di koleksi audio</option> : musicAssets.map(asset=><option key={asset.id} value={asset.storage_path}>{asset.name}</option>)}
+          </select>
+          {!musicLoading&&musicAssets.length===0&&<p style={{fontSize:11,color:"#e5a1a1",margin:"8px 0 0"}}>Tambahkan file musik ke koleksi Audio terlebih dahulu.</p>}
+        </div>
         {busy&&<div style={{marginTop:16}}><div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:7}}><span>Mengunggah ke Google Drive</span><span>{progress}%</span></div><div style={{height:7,background:"#333",borderRadius:20,overflow:"hidden"}}><div style={{height:"100%",width:progress+"%",background:"#83b6a2",transition:"width .2s"}}/></div></div>}
         {status&&<div className={"studio-feedback "+(status.type==="error"?"error":"success")} style={{marginTop:15}}>{status.type==="error"?<AlertCircle size={16}/>:status.type==="success"?<CheckCircle2 size={16}/>:<LoaderCircle size={16} className="spin"/>}<span>{status.text}</span></div>}
         {currentJob&&<div style={{marginTop:14,padding:14,border:"1px solid var(--line)",borderRadius:9}}>
@@ -186,7 +228,7 @@ export default function YouTubeShortsPage() {
           <p style={{fontSize:11,color:"var(--muted)",margin:"7px 0 0"}}>{currentJob.progress}% · ID {currentJob.id}</p>
           {currentJob.output_drive_id&&<a href={"https://drive.google.com/file/d/"+currentJob.output_drive_id+"/view"} target="_blank" rel="noreferrer" style={{display:"inline-block",marginTop:10,color:"#a9d3c8"}}>Buka hasil Shorts di Google Drive ↗</a>}
         </div>}
-        <div className="panel-footer" style={{marginTop:16}}><span>Wajib tiga video A, B, C. Render Shorts berjalan di worker terpisah dan tidak menyentuh antrean video panjang.</span><button type="button" className="primary" disabled={busy||!scenes.every(scene => files[scene.key] || uploaded[scene.key])} onClick={importFlowVideos}>{busy?<><LoaderCircle size={15} className="spin"/> Mengimpor…</>:<><UploadCloud size={15}/> Impor ke KBMusik</>}</button></div>
+        <div className="panel-footer" style={{marginTop:16}}><span>Wajib tiga video A, B, C dan satu musik latar. Audio otomatis digabungkan ke hasil Shorts.</span><button type="button" className="primary" disabled={busy||musicLoading||!selectedMusicId||!scenes.every(scene => files[scene.key] || uploaded[scene.key])} onClick={importFlowVideos}>{busy?<><LoaderCircle size={15} className="spin"/> Mengimpor…</>:<><UploadCloud size={15}/> Impor ke KBMusik</>}</button></div>
       </section>
     </main>
   );
