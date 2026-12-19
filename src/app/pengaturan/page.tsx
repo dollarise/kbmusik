@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CheckCircle2, Cloud, Loader2, RefreshCw, Youtube, ExternalLink } from "lucide-react";
+import { CheckCircle2, Cloud, Loader2, RefreshCw, Youtube, ExternalLink } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 type LinkState = { connected_at: string } | null;
@@ -75,7 +75,6 @@ export default function SettingsPage() {
   return (
     <main className="video-page">
       <header className="video-header">
-        <a href="/" className="back-link"><ArrowLeft size={16}/> Studio</a>
         <div className="video-header-title"><span className="eyebrow">WORKSPACE / INTEGRATIONS</span><h1>Pengaturan Akses</h1><p>Dua koneksi terpisah. Izin Google Drive tidak digabung dengan izin YouTube.</p></div>
         <button className="refresh-button" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/> Muat ulang</button>
       </header>
