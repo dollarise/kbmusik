@@ -93,7 +93,7 @@ export default function YouTubeShortsPage() {
     try {
       const sceneIds: Record<string,string> = {};
       for (const scene of scenes) {
-        sceneIds[scene.key] = uploaded[scene.key]?.driveId || await uploadScene(scene.key, files[scene.key]!);
+        sceneIds[scene.key] = files[scene.key] ? await uploadScene(scene.key, files[scene.key]!) : uploaded[scene.key]!.driveId;
       }
       setProgress(100);
       setStatus({type:"info",text:"Membuat antrean render Shorts terpisah…"});
