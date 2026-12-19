@@ -40,7 +40,7 @@ Deno.serve(async (req: Request) => {
     if (new Set([scenes.A, scenes.B, scenes.C]).size !== 3) {
       return json({ error: "Setiap pilihan harus menggunakan file video yang berbeda." }, 400);
     }
-    const musicDriveId = body?.music_drive_id;
+    const musicDriveId = body?.music_drive_id;\n    const musicStartSeconds = Number(body?.music_start_seconds ?? 0);\n    if (!Number.isFinite(musicStartSeconds) || musicStartSeconds < 0 || musicStartSeconds > 3600) {\n      return json({ error: "Titik awal potongan musik tidak valid." }, 400);\n    }
     if (typeof musicDriveId !== "string" || musicDriveId.length < 5) {
       return json({ error: "Musik latar wajib dipilih agar Shorts memiliki audio." }, 400);
     }
