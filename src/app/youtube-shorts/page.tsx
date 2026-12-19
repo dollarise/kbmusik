@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowLeft, Clapperboard, Sparkles, MessageCircle, Eye, WandSparkles, Volume2, CalendarDays, CheckCircle2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { ArrowLeft, Clapperboard, Sparkles, MessageCircle, Eye, WandSparkles, Volume2, CalendarDays, CheckCircle2, UploadCloud, LoaderCircle, AlertCircle } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 
 const series = [
   { id: "choose", number: "01", title: "Choose Your Escape", hook: "Which Room Would You Choose Tonight?", description: "Tiga pilihan tempat atau suasana dalam satu Shorts. Ajak penonton memilih A, B, atau C di komentar.", format: "Pilihan visual · komentar A/B/C", icon: MessageCircle },
@@ -11,74 +12,137 @@ const series = [
   { id: "daily", number: "05", title: "Daily Escape Challenge", hook: "Your Daily 15-Second Escape.", description: "Serial rutin dengan suasana baru agar penonton punya alasan untuk kembali.", format: "Serial harian · penonton kembali", icon: CalendarDays },
 ];
 
+const scenes = [
+  { key: "A", title: "Cozy Rainy Cabin", hint: "Video Flow untuk pilihan A" },
+  { key: "B", title: "Tropical Paradise", hint: "Video Flow untuk pilihan B" },
+  { key: "C", title: "Northern Lights Retreat", hint: "Video Flow untuk pilihan C" },
+];
+
+type Uploaded = { name: string; driveId: string; size: number };
+
 export default function YouTubeShortsPage() {
   const [selected, setSelected] = useState(series[0].id);
+  const [files, setFiles] = useState<Record<string, File | null>>({ A: null, B: null, C: null });
+  const [uploaded, setUploaded] = useState<Record<string, Uploaded>>({});
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [status, setStatus] = useState<{type:"success"|"error"|"info";text:string}|null>(null);
+  const refs = useRef<Record<string, HTMLInputElement|null>>({ A:null, B:null, C:null });
   const active = series.find((item) => item.id === selected) ?? series[0];
+  const supabase = createClient();
+
+  async function uploadScene(key: string, file: File) {
+    if (!file.type.startsWith("video/")) throw new Error("File " + key + " harus berupa video.");
+    if (file.size > 50 * 1024 * 1024 * 1024) throw new Error("Ukuran video melebihi batas 50 GB.");
+    const safeName = ("shorts-" + key + "-" + file.name).normalize("NFKD").replace(/[^a-zA-Z0-9._-]+/g, "-").slice(0, 220);
+    const { data: sessionData } = await supabase.auth.getSession();
+    const session = sessionData.session;
+    if (!session?.access_token) throw new Error("Silakan masuk kembali ke KBMusik.");
+    const { data: created, error: createError } = await supabase.functions.invoke("drive-storage", {
+      body: { action: "create_upload", name: safeName, mime_type: file.type || "video/mp4", size: file.size },
+    });
+    if (createError) throw createError;
+    if (!created?.upload_url) throw new Error(created?.error || "Google Drive gagal menyiapkan upload.");
+    const chunkSize = 4 * 1024 * 1024;
+    let driveId = "";
+    for (let start = 0; start < file.size; start += chunkSize) {
+      const end = Math.min(start + chunkSize, file.size);
+      const response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/drive-storage`, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + session.access_token,
+          apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "",
+          "x-drive-action": "upload_chunk",
+          "x-upload-url": created.upload_url,
+          "Content-Range": `bytes ${start}-${end - 1}/${file.size}`,
+          "Content-Type": "application/octet-stream",
+        },
+        body: file.slice(start, end),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Upload Google Drive gagal.");
+      if (result.upload_status === 200) driveId = result.file?.id || "";
+      else if (result.upload_status !== 308) throw new Error("Google Drive belum mengonfirmasi potongan file.");
+      setProgress(Math.min(99, Math.round(((end / file.size) * 100) / 3 + (key === "A" ? 0 : key === "B" ? 33 : 66))));
+    }
+    if (!driveId) throw new Error("Google Drive belum mengonfirmasi file selesai.");
+    const { data: userData } = await supabase.auth.getUser();
+    if (!userData.user) throw new Error("Sesi login tidak ditemukan.");
+    const { error: dbError } = await supabase.from("media_assets").insert({
+      user_id: userData.user.id,
+      asset_type: "video",
+      name: safeName,
+      storage_path: driveId,
+      mime_type: file.type || "video/mp4",
+      size_bytes: file.size,
+      metadata: { provider: "google_drive", drive_file_id: driveId, workflow: "youtube_shorts", series: "choose", scene: key, scene_title: scenes.find(s => s.key === key)?.title },
+    });
+    if (dbError) throw dbError;
+    setUploaded(prev => ({ ...prev, [key]: { name: file.name, driveId, size: file.size } }));
+  }
+
+  async function importFlowVideos() {
+    const selectedFiles = scenes.filter(s => files[s.key]);
+    if (!selectedFiles.length) { setStatus({type:"error",text:"Pilih minimal satu video hasil Flow terlebih dahulu."}); return; }
+    setBusy(true); setProgress(0); setStatus({type:"info",text:"Mengunggah video ke folder YouTube di Google Drive…"});
+    try {
+      for (const scene of selectedFiles) await uploadScene(scene.key, files[scene.key]!);
+      setProgress(100);
+      setStatus({type:"success",text:"Video berhasil disimpan di Google Drive dan dicatat di workspace KBMusik."});
+    } catch (error) {
+      setStatus({type:"error",text:error instanceof Error ? error.message : "Impor video gagal."});
+    } finally { setBusy(false); }
+  }
+
+  const formatSize = (bytes:number) => bytes >= 1024*1024*1024 ? (bytes/1024/1024/1024).toFixed(2)+" GB" : (bytes/1024/1024).toFixed(1)+" MB";
 
   return (
     <main className="video-page">
       <header className="video-header">
-        <a href="/" className="back-link"><ArrowLeft size={16}/> Studio</a>
+        <a href="/" className="back-link"><ArrowLeft size={16}/> Kembali ke KBMusik</a>
         <div className="video-header-title">
           <span className="eyebrow">STILLORA AMBIENT / SHORT-FORM</span>
           <h1>YouTube Shorts</h1>
-          <p>Ruang kerja khusus Shorts untuk menarik penonton dan mendapatkan subscriber baru.</p>
+          <p>Ruang produksi Shorts terpisah dari antrean render video panjang.</p>
         </div>
       </header>
-
-      <section className="youtube-publications-panel" style={{ marginBottom: 18 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 13 }}>
-          <div className="youtube-connect-icon" style={{ width: 48, height: 48, margin: 0, flexShrink: 0 }}><Clapperboard size={23}/></div>
-          <div>
-            <span className="eyebrow">STRATEGI CHANNEL</span>
-            <h2 style={{ margin: "5px 0" }}>Satu channel · Lima seri konten</h2>
-            <p style={{ color: "var(--muted)", fontSize: 11, margin: 0 }}>Semua seri tetap berada dalam dunia visual Stillora Ambient.</p>
-          </div>
+      <section className="youtube-publications-panel" style={{marginBottom:18}}>
+        <div style={{display:"flex",alignItems:"center",gap:13}}>
+          <div className="youtube-connect-icon" style={{width:48,height:48,margin:0,flexShrink:0}}><Clapperboard size={23}/></div>
+          <div><span className="eyebrow">STRATEGI CHANNEL</span><h2 style={{margin:"5px 0"}}>Satu channel · Lima seri konten</h2><p style={{color:"var(--muted)",fontSize:11,margin:0}}>Semua seri tetap dalam dunia visual Stillora Ambient.</p></div>
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 17 }}>
-          {["Hook kuat di 1–2 detik pertama", "Format vertikal 9:16", "Target penonton Amerika", "Fokus pertumbuhan subscriber"].map((tag) => (
-            <span key={tag} className="file-rules" style={{ margin: 0 }}><span>{tag}</span></span>
-          ))}
+        <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:17}}>
+          {["Hook kuat di 1–2 detik pertama","Format vertikal 9:16","Target penonton Amerika","Fokus pertumbuhan subscriber"].map(tag=><span key={tag} className="file-rules" style={{margin:0}}><span>{tag}</span></span>)}
         </div>
       </section>
-
-      <div className="section-heading">
-        <div><h3>Lima seri Shorts</h3><p>Pilih seri untuk melihat konsep dan contoh hook.</p></div>
-        <span className="step-tag">KONSEP KONTEN</span>
+      <div className="section-heading"><div><h3>Lima seri Shorts</h3><p>Pilih seri untuk melihat konsep dan contoh hook.</p></div><span className="step-tag">KONSEP KONTEN</span></div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(215px,1fr))",gap:12}}>
+        {series.map(item=>{const Icon=item.icon;const isActive=selected===item.id;return <button key={item.id} type="button" onClick={()=>setSelected(item.id)} aria-pressed={isActive} style={{textAlign:"left",minHeight:150,padding:16,borderRadius:10,border:isActive?"1px solid #83b7a8":"1px solid var(--line)",background:isActive?"#172724":"var(--surface)",color:"var(--text)",cursor:"pointer"}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:15}}><span className="eyebrow">{item.number} / SERIES</span><Icon size={19} color={isActive?"#a9d3c8":"#8492a3"}/></div>
+          <b style={{display:"block",fontSize:13,marginBottom:7}}>{item.title}</b><span style={{color:"var(--muted)",fontSize:10,lineHeight:1.5}}>{item.format}</span>
+          {isActive&&<div style={{marginTop:12,color:"#a9d3c8",fontSize:10,display:"flex",alignItems:"center",gap:5}}><CheckCircle2 size={13}/> Dipilih</div>}
+        </button>})}
       </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(215px,1fr))", gap: 12 }}>
-        {series.map((item) => {
-          const Icon = item.icon;
-          const isActive = selected === item.id;
-          return (
-            <button key={item.id} type="button" onClick={() => setSelected(item.id)} aria-pressed={isActive}
-              style={{ textAlign: "left", minHeight: 150, padding: 16, borderRadius: 10, border: isActive ? "1px solid #83b7a8" : "1px solid var(--line)", background: isActive ? "#172724" : "var(--surface)", color: "var(--text)", cursor: "pointer" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 15 }}>
-                <span className="eyebrow">{item.number} / SERIES</span>
-                <Icon size={19} color={isActive ? "#a9d3c8" : "#8492a3"}/>
-              </div>
-              <b style={{ display: "block", fontSize: 13, marginBottom: 7 }}>{item.title}</b>
-              <span style={{ color: "var(--muted)", fontSize: 10, lineHeight: 1.5 }}>{item.format}</span>
-              {isActive && <div style={{ marginTop: 12, color: "#a9d3c8", fontSize: 10, display: "flex", alignItems: "center", gap: 5 }}><CheckCircle2 size={13}/> Dipilih</div>}
-            </button>
-          );
-        })}
-      </div>
-
-      <section className="youtube-publications-panel" style={{ marginTop: 18 }}>
-        <div className="card-heading">
-          <div><span className="eyebrow">SERIES {active.number}</span><h2 style={{ marginTop: 6 }}>{active.title}</h2><p>{active.description}</p></div>
-          <Sparkles size={22} color="#a9d3c8"/>
+      <section className="youtube-publications-panel" style={{marginTop:18}}>
+        <div className="card-heading"><div><span className="eyebrow">SERIES {active.number}</span><h2 style={{marginTop:6}}>{active.title}</h2><p>{active.description}</p></div><Sparkles size={22} color="#a9d3c8"/></div>
+        <div style={{padding:16,border:"1px solid #344b46",borderRadius:9,background:"#14201f",marginTop:14}}>
+          <span className="eyebrow">CONTOH HOOK BAHASA INGGRIS</span><p style={{fontSize:17,fontWeight:700,lineHeight:1.4,margin:"9px 0 0",color:"#e0eee9"}}>{active.hook}</p>
         </div>
-        <div style={{ padding: 16, border: "1px solid #344b46", borderRadius: 9, background: "#14201f", marginTop: 14 }}>
-          <span className="eyebrow">CONTOH HOOK BAHASA INGGRIS</span>
-          <p style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.4, margin: "9px 0 0", color: "#e0eee9" }}>{active.hook}</p>
+      </section>
+      <section className="youtube-publications-panel" style={{marginTop:18}}>
+        <div className="card-heading"><div><span className="eyebrow">LANGKAH 01 / IMPOR VISUAL FLOW</span><h2 style={{marginTop:6}}>Masukkan video ke KBMusik</h2><p>Unduh hasil Flow, lalu pilih file di sini. KBMusik akan menyimpannya ke folder YouTube di Google Drive.</p></div><UploadCloud size={23} color="#a9d3c8"/></div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12,marginTop:16}}>
+          {scenes.map(scene=><div key={scene.key} style={{border:"1px solid var(--line)",borderRadius:10,padding:14}}>
+            <span className="eyebrow">PILIHAN {scene.key}</span><h3 style={{margin:"7px 0 4px",fontSize:15}}>{scene.title}</h3><p style={{fontSize:11,color:"var(--muted)",margin:"0 0 12px"}}>{scene.hint}</p>
+            <input ref={el=>{refs.current[scene.key]=el;}} type="file" accept="video/*" hidden onChange={e=>setFiles(prev=>({...prev,[scene.key]:e.target.files?.[0]||null}))}/>
+            <button type="button" className="secondary" disabled={busy} onClick={()=>refs.current[scene.key]?.click()} style={{display:"inline-flex",alignItems:"center",gap:7}}><UploadCloud size={14}/>{files[scene.key]?"Ganti file":"Pilih video Flow"}</button>
+            <p style={{fontSize:11,margin:"9px 0 0",color:uploaded[scene.key]?"#a9d3c8":"var(--muted)"}}>{uploaded[scene.key]?"✓ Tersimpan: "+uploaded[scene.key].name:files[scene.key]?files[scene.key]!.name:"Belum ada file dipilih"}</p>
+            {files[scene.key]&&<small style={{color:"var(--muted)"}}>{formatSize(files[scene.key]!.size)}</small>}
+          </div>)}
         </div>
-        <div className="youtube-note" style={{ marginTop: 14 }}>
-          <Sparkles size={17}/>
-          <span><b>Tahap awal — ruang konsep</b><small>Halaman ini baru menyiapkan pilihan seri. Pembuatan naskah, visual Flow, audio, render vertikal, preview, video jadi Shorts, dan publikasi akan dibangun sebagai tahapan berikutnya. Belum ada proses render atau publikasi yang dijalankan dari halaman ini.</small></span>
-        </div>
+        {busy&&<div style={{marginTop:16}}><div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:7}}><span>Mengunggah ke Google Drive</span><span>{progress}%</span></div><div style={{height:7,background:"#333",borderRadius:20,overflow:"hidden"}}><div style={{height:"100%",width:progress+"%",background:"#83b6a2",transition:"width .2s"}}/></div></div>}
+        {status&&<div className={"studio-feedback "+(status.type==="error"?"error":"success")} style={{marginTop:15}}>{status.type==="error"?<AlertCircle size={16}/>:status.type==="success"?<CheckCircle2 size={16}/>:<LoaderCircle size={16} className="spin"/>}<span>{status.text}</span></div>}
+        <div className="panel-footer" style={{marginTop:16}}><span>Video disimpan ke Google Drive. Impor ini tidak menjalankan atau mengubah antrean render video panjang.</span><button type="button" className="primary" disabled={busy||!Object.values(files).some(Boolean)} onClick={importFlowVideos}>{busy?<><LoaderCircle size={15} className="spin"/> Mengimpor…</>:<><UploadCloud size={15}/> Impor ke KBMusik</>}</button></div>
       </section>
     </main>
   );
