@@ -171,7 +171,7 @@ export default function YouTubeShortsPage() {
 
   async function uploadMusicFile() {
     if (!musicFile) { setStatus({type:"error",text:"Pilih file musik MP3 atau audio terlebih dahulu."}); return; }
-    if (!musicFile.type.startsWith("audio/") && !/\\.(mp3|wav|m4a|aac|ogg)$/i.test(musicFile.name)) { setStatus({type:"error",text:"File musik harus berupa MP3, WAV, M4A, AAC, atau OGG."}); return; }
+    if (!musicFile.type.startsWith("audio/") && !/\.(mp3|wav|m4a|aac|ogg)$/i.test(musicFile.name)) { setStatus({type:"error",text:"File musik harus berupa MP3, WAV, M4A, AAC, atau OGG."}); return; }
     if (musicFile.size > 200 * 1024 * 1024) { setStatus({type:"error",text:"Ukuran musik melebihi batas 200 MB."}); return; }
     setMusicUploading(true); setStatus({type:"info",text:"Mengunggah musik Suno ke Google Drive…"});
     try {
