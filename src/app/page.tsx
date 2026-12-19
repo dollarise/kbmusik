@@ -5,12 +5,12 @@ import { AudioWaveform, Clapperboard, CloudUpload, Clock3, FolderOpen, Gauge, Li
 import { createClient } from "@/lib/supabase/client";
 
 const nav = [
-  { label: "Studio", icon: AudioWaveform, active: true },
+  { label: "YouTube Video", icon: AudioWaveform, active: true },
+  { label: "YouTube Shorts", icon: Clapperboard },
   { label: "Antrean Render", icon: Gauge },
   { label: "Tes Video", icon: Film },
   { label: "Video Jadi", icon: FolderOpen },
   { label: "Publikasi YouTube", icon: Youtube },
-  { label: "YouTube Shorts", icon: Clapperboard },
   { label: "Live", icon: RadioTower },
   { label: "Pengaturan", icon: Settings2 },
   { label: "Login", icon: LogIn },
