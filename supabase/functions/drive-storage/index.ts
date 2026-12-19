@@ -173,6 +173,41 @@ Deno.serve(async (req: Request) => {
       if (markError) throw new Error("Video sudah ditandai untuk LIVE, tetapi daftar Video Jadi gagal diperbarui: " + markError.message);
       return json({ success: true, file_id: fileId, name: updated.name || file.name });
     }
+    if (action === "delete_short_output" && !isWorker) {
+      const jobId = String(body.job_id || "");
+      if (!jobId) return json({ error: "job_id wajib diisi." }, 400);
+      const { data: job, error: jobError } = await admin.from("shorts_jobs")
+        .select("id,output_drive_id,status").eq("id", jobId).eq("user_id", userId).maybeSingle();
+      if (jobError || !job) return json({ error: "Short tidak ditemukan pada akun ini." }, 404);
+      if (job.status === "processing" || job.status === "queued") {
+        return json({ error: "Short yang masih dalam antrean atau sedang dirender tidak dapat dihapus." }, 409);
+      }
+      if (job.output_drive_id) {
+        const folderId = await getYoutubeFolderId(userId, admin);
+        const token = await accessToken(userId, admin);
+        const fileId = String(job.output_drive_id);
+        const metadataResponse = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "?fields=id,mimeType,parents,trashed", {
+          headers: { Authorization: "Bearer " + token },
+        });
+        const metadata = await metadataResponse.json();
+        if (!metadataResponse.ok || metadata.trashed || !String(metadata.mimeType || "").startsWith("video/") ||
+            !Array.isArray(metadata.parents) || !metadata.parents.includes(folderId)) {
+          return json({ error: "File Short tidak ditemukan di folder YouTube milik akun ini." }, 404);
+        }
+        const trashResponse = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId), {
+          method: "PATCH",
+          headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+          body: JSON.stringify({ trashed: true }),
+        });
+        if (!trashResponse.ok) {
+          const failure = await trashResponse.json();
+          throw new Error(failure.error?.message || "Google Drive gagal memindahkan Short ke Sampah.");
+        }
+      }
+      const { error: removeError } = await admin.from("shorts_jobs").delete().eq("id", jobId).eq("user_id", userId);
+      if (removeError) throw new Error("File sudah dipindahkan ke Sampah, tetapi catatan Short gagal dihapus: " + removeError.message);
+      return json({ success: true, trashed: Boolean(job.output_drive_id) });
+    }
     if (action === "delete_published_output" && !isWorker) {
       const jobId = String(body.job_id || "");
       if (!jobId) return json({ error: "job_id wajib diisi." }, 400);
