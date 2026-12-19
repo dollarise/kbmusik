@@ -176,6 +176,10 @@ export default function YouTubeShortsPage() {
     setMusicUploading(true); setStatus({type:"info",text:"Mengunggah musik Suno ke Google Drive…"});
     try {
       const file = musicFile;
+      setStatus({type:"info",text:"Menganalisis energi dan perubahan beat musik…"});
+      const analysis = await analyzeMusic(file);
+      setMusicAnalysis(analysis);
+      setStatus({type:"info",text:"Analisis selesai. Mengunggah musik Suno ke Google Drive…"});
       const safeName = ("shorts-music-" + file.name).normalize("NFKD").replace(/[^a-zA-Z0-9._-]+/g, "-").slice(0, 220);
       const { data: sessionData } = await supabase.auth.getSession();
       const session = sessionData.session;
