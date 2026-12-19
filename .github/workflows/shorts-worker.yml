@@ -1,6 +1,8 @@
 name: KBMusik Shorts Worker
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "*/5 * * * *"
 concurrency:
   group: kbmusik-shorts-worker
   cancel-in-progress: false
