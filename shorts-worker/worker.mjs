@@ -96,14 +96,17 @@ async function render(job) {
     await updateJob(job.id, { progress: 10 });
     const introText = path.join(dir, "intro.txt");
     const outroText = path.join(dir, "outro.txt");
-    await writeFile(introText, "You can escape to\nONE place tonight...", "utf8");
-    await writeFile(outroText, "A, B, or C?\nTell us in the comments!", "utf8");
+    const isTransform = job.series_id === "transform";
+    await writeFile(introText, isTransform ? "FROM ORDINARY\\nTO EXTRAORDINARY..." : "You can escape to\\nONE place tonight...", "utf8");
+    await writeFile(outroText, isTransform ? "BEFORE or AFTER?\\nTell us below!" : "A, B, or C?\\nTell us in the comments!", "utf8");
     const font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
+    const labels = isTransform
+      ? ["BEFORE", "THE TRANSFORMATION", "AFTER"]
+      : ["A  |  COZY RAINY CABIN", "B  |  TROPICAL PARADISE", "C  |  NORTHERN LIGHTS"];
     const filters = [
       "[2:v]split=2[cscene][coutro]",
-      "[0:v]trim=duration=5,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":text='A  |  COZY RAINY CABIN':fontcolor=white:fontsize=48:borderw=3:bordercolor=black@0.7:x=(w-text_w)/2:y=h-230[v0]",
-      "[1:v]trim=duration=5,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":text='B  |  TROPICAL PARADISE':fontcolor=white:fontsize=48:borderw=3:bordercolor=black@0.7:x=(w-text_w)/2:y=h-230[v1]",
-      "[cscene]trim=duration=5,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":text='C  |  NORTHERN LIGHTS':fontcolor=white:fontsize=48:borderw=3:bordercolor=black@0.7:x=(w-text_w)/2:y=h-230[v2]",
+      ...[0, 1].map((n) => "[" + n + ":v]trim=duration=5,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":text='" + labels[n] + "':fontcolor=white:fontsize=48:borderw=3:bordercolor=black@0.7:x=(w-text_w)/2:y=h-230[v" + n + "]"),
+      "[cscene]trim=duration=5,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":text='" + labels[2] + "':fontcolor=white:fontsize=48:borderw=3:bordercolor=black@0.7:x=(w-text_w)/2:y=h-230[v2]",
       "[0:v]trim=duration=2,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":textfile=" + introText + ":expansion=none:fontcolor=white:fontsize=48:borderw=3:bordercolor=black@0.8:line_spacing=18:x=(w-text_w)/2:y=(h-text_h)/2[v3]",
       "[coutro]trim=duration=5,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":textfile=" + outroText + ":expansion=none:fontcolor=white:fontsize=48:borderw=3:bordercolor=black@0.8:line_spacing=18:x=(w-text_w)/2:y=(h-text_h)/2[v4]",
       "[v3][v0][v1][v2][v4]concat=n=5:v=1:a=0,format=yuv420p[vout]",
