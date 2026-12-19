@@ -32,6 +32,9 @@ export default function YouTubeShortsPage() {
   const [uploaded, setUploaded] = useState<Record<string, Uploaded>>({});
   const [musicAssets, setMusicAssets] = useState<MusicAsset[]>([]);
   const [selectedMusicId, setSelectedMusicId] = useState("");
+  const [musicFile, setMusicFile] = useState<File | null>(null);
+  const [musicUploading, setMusicUploading] = useState(false);
+  const musicInputRef = useRef<HTMLInputElement | null>(null);
   const [musicLoading, setMusicLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -120,6 +123,63 @@ export default function YouTubeShortsPage() {
     if (dbError) throw dbError;
     setUploaded(prev => ({ ...prev, [key]: { name: file.name, driveId, size: file.size } }));
     return driveId;
+  }
+
+  async function uploadMusicFile() {
+    if (!musicFile) { setStatus({type:"error",text:"Pilih file musik MP3 atau audio terlebih dahulu."}); return; }
+    if (!musicFile.type.startsWith("audio/") && !/\\.(mp3|wav|m4a|aac|ogg)$/i.test(musicFile.name)) { setStatus({type:"error",text:"File musik harus berupa MP3, WAV, M4A, AAC, atau OGG."}); return; }
+    if (musicFile.size > 200 * 1024 * 1024) { setStatus({type:"error",text:"Ukuran musik melebihi batas 200 MB."}); return; }
+    setMusicUploading(true); setStatus({type:"info",text:"Mengunggah musik Suno ke Google Drive…"});
+    try {
+      const file = musicFile;
+      const safeName = ("shorts-music-" + file.name).normalize("NFKD").replace(/[^a-zA-Z0-9._-]+/g, "-").slice(0, 220);
+      const { data: sessionData } = await supabase.auth.getSession();
+      const session = sessionData.session;
+      if (!session?.access_token) throw new Error("Silakan masuk kembali ke KBMusik.");
+      const { data: created, error: createError } = await supabase.functions.invoke("drive-storage", {
+        body: { action: "create_upload", name: safeName, mime_type: file.type || "audio/mpeg", size: file.size },
+      });
+      if (createError) throw createError;
+      if (!created?.upload_url) throw new Error(created?.error || "Google Drive gagal menyiapkan upload musik.");
+      const chunkSize = 4 * 1024 * 1024;
+      let driveId = "";
+      for (let start = 0; start < file.size; start += chunkSize) {
+        const end = Math.min(start + chunkSize, file.size);
+        const response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/drive-storage`, {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + session.access_token,
+            apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "",
+            "x-drive-action": "upload_chunk",
+            "x-upload-url": created.upload_url,
+            "Content-Range": `bytes ${start}-${end - 1}/${file.size}`,
+            "Content-Type": "application/octet-stream",
+          },
+          body: file.slice(start, end),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Upload musik ke Google Drive gagal.");
+        if (result.upload_status === 200) driveId = result.file?.id || "";
+        else if (result.upload_status !== 308) throw new Error("Google Drive belum mengonfirmasi potongan musik.");
+      }
+      if (!driveId) throw new Error("Google Drive belum mengonfirmasi musik selesai.");
+      const { data: userData } = await supabase.auth.getUser();
+      if (!userData.user) throw new Error("Sesi login tidak ditemukan.");
+      const { error: dbError } = await supabase.from("media_assets").insert({
+        user_id: userData.user.id, asset_type: "audio", name: file.name, storage_path: driveId,
+        mime_type: file.type || "audio/mpeg", size_bytes: file.size,
+        metadata: { provider: "google_drive", drive_file_id: driveId, workflow: "youtube_shorts", source: "suno" },
+      });
+      if (dbError) throw dbError;
+      const asset: MusicAsset = { id: driveId, name: file.name, storage_path: driveId, mime_type: file.type || "audio/mpeg" };
+      setMusicAssets(prev => [asset, ...prev]);
+      setSelectedMusicId(driveId);
+      setMusicFile(null);
+      if (musicInputRef.current) musicInputRef.current.value = "";
+      setStatus({type:"success",text:"Musik berhasil diunggah dan dipilih untuk Shorts."});
+    } catch (error) {
+      setStatus({type:"error",text:error instanceof Error ? error.message : "Upload musik gagal."});
+    } finally { setMusicUploading(false); }
   }
 
   async function importFlowVideos() {
@@ -225,7 +285,13 @@ export default function YouTubeShortsPage() {
           <select value={selectedMusicId} onChange={e=>setSelectedMusicId(e.target.value)} disabled={busy||musicLoading||musicAssets.length===0} style={{width:"100%",maxWidth:520,padding:"10px 12px",borderRadius:8,border:"1px solid var(--line)",background:"var(--surface)",color:"var(--text)"}}>
             {musicLoading ? <option value="">Memuat koleksi musik…</option> : musicAssets.length===0 ? <option value="">Belum ada musik di koleksi audio</option> : musicAssets.map(asset=><option key={asset.id} value={asset.storage_path}>{asset.name}</option>)}
           </select>
-          {!musicLoading&&musicAssets.length===0&&<p style={{fontSize:11,color:"#e5a1a1",margin:"8px 0 0"}}>Tambahkan file musik ke koleksi Audio terlebih dahulu.</p>}
+          <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:9,marginTop:12}}>
+            <input ref={musicInputRef} type="file" accept="audio/mpeg,audio/mp3,audio/wav,audio/mp4,audio/aac,audio/ogg,.mp3,.wav,.m4a,.aac,.ogg" hidden onChange={e=>setMusicFile(e.target.files?.[0]||null)}/>
+            <button type="button" className="secondary" disabled={busy||musicUploading} onClick={()=>musicInputRef.current?.click()} style={{display:"inline-flex",alignItems:"center",gap:7}}><UploadCloud size={14}/>Pilih musik Suno</button>
+            <span style={{fontSize:11,color:"var(--muted)"}}>{musicFile ? musicFile.name : "MP3 / WAV / M4A · Maks. 200 MB"}</span>
+            <button type="button" className="primary" disabled={!musicFile||musicUploading||busy} onClick={uploadMusicFile} style={{display:"inline-flex",alignItems:"center",gap:7}}>{musicUploading?<><LoaderCircle size={14} className="spin"/> Mengunggah musik…</>: "Upload musik"}</button>
+          </div>
+          {!musicLoading&&musicAssets.length===0&&<p style={{fontSize:11,color:"var(--muted)",margin:"8px 0 0"}}>Belum ada musik di koleksi. Pilih musik Suno di atas lalu upload langsung dari perangkatmu.</p>}
         </div>
         {busy&&<div style={{marginTop:16}}><div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:7}}><span>Mengunggah ke Google Drive</span><span>{progress}%</span></div><div style={{height:7,background:"#333",borderRadius:20,overflow:"hidden"}}><div style={{height:"100%",width:progress+"%",background:"#83b6a2",transition:"width .2s"}}/></div></div>}
         {status&&<div className={"studio-feedback "+(status.type==="error"?"error":"success")} style={{marginTop:15}}>{status.type==="error"?<AlertCircle size={16}/>:status.type==="success"?<CheckCircle2 size={16}/>:<LoaderCircle size={16} className="spin"/>}<span>{status.text}</span></div>}
@@ -235,7 +301,7 @@ export default function YouTubeShortsPage() {
           <p style={{fontSize:11,color:"var(--muted)",margin:"7px 0 0"}}>{currentJob.progress}% · ID {currentJob.id}</p>
           {currentJob.output_drive_id&&<a href={"https://drive.google.com/file/d/"+currentJob.output_drive_id+"/view"} target="_blank" rel="noreferrer" style={{display:"inline-block",marginTop:10,color:"#a9d3c8"}}>Buka hasil Shorts di Google Drive ↗</a>}
         </div>}
-        <div className="panel-footer" style={{marginTop:16}}><span>{selected === "transform" ? "Wajib video BEFORE, TRANSFORMATION, AFTER dan satu musik latar." : "Wajib tiga video A, B, C dan satu musik latar."} Audio otomatis digabungkan ke hasil Shorts.</span><button type="button" className="primary" disabled={busy||musicLoading||!selectedMusicId||!scenes.every(scene => files[scene.key] || uploaded[scene.key])} onClick={importFlowVideos}>{busy?<><LoaderCircle size={15} className="spin"/> Mengimpor…</>:<><UploadCloud size={15}/> Impor ke KBMusik</>}</button></div>
+        <div className="panel-footer" style={{marginTop:16}}><span>{selected === "transform" ? "Wajib video BEFORE, TRANSFORMATION, AFTER dan satu musik latar." : "Wajib tiga video A, B, C dan satu musik latar."} Audio otomatis digabungkan ke hasil Shorts.</span><button type="button" className="primary" disabled={busy||musicLoading||musicUploading||!selectedMusicId||!activeScenes.every(scene => files[scene.key] || uploaded[scene.key])} onClick={importFlowVideos}>{busy?<><LoaderCircle size={15} className="spin"/> Mengimpor…</>:<><UploadCloud size={15}/> Impor ke KBMusik</>}</button></div>
       </section>
     </main>
   );
