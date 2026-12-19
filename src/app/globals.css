@@ -65,3 +65,5 @@
 .home-login-link{display:flex;align-items:center;gap:7px;border:1px solid #42534f;border-radius:8px;background:#1a2928;color:#d5e8e1;padding:9px 13px;text-decoration:none;font:inherit;font-size:11px;cursor:pointer}
 @media(max-width:900px){.workspace-page-content .video-page{padding:24px}}
 @media(max-width:650px){.workspace-page-content .video-page{padding:18px 14px}.workspace-page-content .video-header{align-items:flex-start;gap:12px;flex-wrap:wrap}.workspace-page-content .video-header-title{min-width:100%;order:2}.workspace-page-content .video-header .back-link{order:1}}
+
+.brand-mark.brand-logo-mark{width:48px;height:37px;background:transparent;border-radius:0;overflow:visible;flex-shrink:0}.brand-logo-mark img{display:block;width:48px;height:37px;object-fit:contain}
