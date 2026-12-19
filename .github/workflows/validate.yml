@@ -31,3 +31,5 @@ jobs:
         run: npm run build
       - name: Check render worker syntax
         run: node --check render-worker/worker.mjs
+      - name: Check Shorts worker syntax
+        run: node --check shorts-worker/worker.mjs
