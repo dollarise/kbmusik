@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Clapperboard, Sparkles, MessageCircle, Eye, WandSparkles, Volume2, CalendarDays, CheckCircle2, UploadCloud, LoaderCircle, AlertCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
@@ -27,6 +27,7 @@ export default function YouTubeShortsPage() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState<{type:"success"|"error"|"info";text:string}|null>(null);
+  const [currentJob, setCurrentJob] = useState<{id:string;status:string;progress:number;output_drive_id?:string|null;error_message?:string|null}|null>(null);
   const refs = useRef<Record<string, HTMLInputElement|null>>({ A:null, B:null, C:null });
   const active = series.find((item) => item.id === selected) ?? series[0];
   const supabase = createClient();
@@ -82,17 +83,50 @@ export default function YouTubeShortsPage() {
   }
 
   async function importFlowVideos() {
-    const selectedFiles = scenes.filter(s => files[s.key]);
-    if (!selectedFiles.length) { setStatus({type:"error",text:"Pilih minimal satu video hasil Flow terlebih dahulu."}); return; }
-    setBusy(true); setProgress(0); setStatus({type:"info",text:"Mengunggah video ke folder YouTube di Google Drive…"});
+    if (!scenes.every(scene => files[scene.key] || uploaded[scene.key])) {
+      setStatus({type:"error",text:"Lengkapi ketiga video Flow pilihan A, B, dan C sebelum membuat Shorts."});
+      return;
+    }
+    setBusy(true); setProgress(0); setCurrentJob(null);
+    setStatus({type:"info",text:"Menyimpan video Flow ke Google Drive…"});
     try {
-      for (const scene of selectedFiles) await uploadScene(scene.key, files[scene.key]!);
+      const sceneIds: Record<string,string> = {};
+      for (const scene of scenes) {
+        sceneIds[scene.key] = uploaded[scene.key]?.driveId || await uploadScene(scene.key, files[scene.key]!);
+      }
       setProgress(100);
-      setStatus({type:"success",text:"Video berhasil disimpan di Google Drive dan dicatat di workspace KBMusik."});
+      setStatus({type:"info",text:"Membuat antrean render Shorts terpisah…"});
+      const { data, error } = await supabase.functions.invoke("shorts-enqueue", {
+        body: { scene_drive_ids: sceneIds },
+      });
+      if (error) throw error;
+      if (!data?.success || !data?.job?.id) throw new Error(data?.error || "Antrean Shorts gagal dibuat.");
+      setCurrentJob({ id:data.job.id, status:data.job.status, progress:data.job.progress });
+      setStatus({type:"success",text:"Berhasil! Shorts masuk antrean render. Proses ini terpisah dari render video panjang."});
     } catch (error) {
-      setStatus({type:"error",text:error instanceof Error ? error.message : "Impor video gagal."});
+      setStatus({type:"error",text:error instanceof Error ? error.message : "Impor atau pembuatan antrean Shorts gagal."});
     } finally { setBusy(false); }
   }
+
+  useEffect(() => {
+    if (!currentJob?.id) return;
+    let active = true;
+    const refresh = async () => {
+      const { data, error } = await supabase.from("shorts_jobs")
+        .select("id,status,progress,output_drive_id,error_message")
+        .eq("id", currentJob.id).maybeSingle();
+      if (!active || error || !data) return;
+      setCurrentJob(data);
+      if (data.status === "completed") {
+        setStatus({type:"success",text:"Render Shorts selesai. File sudah tersimpan di Google Drive."});
+      } else if (data.status === "failed") {
+        setStatus({type:"error",text:data.error_message || "Render Shorts gagal."});
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => { void refresh(); }, 8000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [currentJob?.id]);
 
   const formatSize = (bytes:number) => bytes >= 1024*1024*1024 ? (bytes/1024/1024/1024).toFixed(2)+" GB" : (bytes/1024/1024).toFixed(1)+" MB";
 
@@ -142,7 +176,13 @@ export default function YouTubeShortsPage() {
         </div>
         {busy&&<div style={{marginTop:16}}><div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:7}}><span>Mengunggah ke Google Drive</span><span>{progress}%</span></div><div style={{height:7,background:"#333",borderRadius:20,overflow:"hidden"}}><div style={{height:"100%",width:progress+"%",background:"#83b6a2",transition:"width .2s"}}/></div></div>}
         {status&&<div className={"studio-feedback "+(status.type==="error"?"error":"success")} style={{marginTop:15}}>{status.type==="error"?<AlertCircle size={16}/>:status.type==="success"?<CheckCircle2 size={16}/>:<LoaderCircle size={16} className="spin"/>}<span>{status.text}</span></div>}
-        <div className="panel-footer" style={{marginTop:16}}><span>Video disimpan ke Google Drive. Impor ini tidak menjalankan atau mengubah antrean render video panjang.</span><button type="button" className="primary" disabled={busy||!Object.values(files).some(Boolean)} onClick={importFlowVideos}>{busy?<><LoaderCircle size={15} className="spin"/> Mengimpor…</>:<><UploadCloud size={15}/> Impor ke KBMusik</>}</button></div>
+        {currentJob&&<div style={{marginTop:14,padding:14,border:"1px solid var(--line)",borderRadius:9}}>
+          <div style={{display:"flex",justifyContent:"space-between",gap:10,alignItems:"center"}}><b style={{fontSize:12}}>Status render Shorts</b><span style={{fontSize:11,color:"var(--muted)"}}>{currentJob.status==="queued"?"Menunggu worker":currentJob.status==="processing"?"Sedang dirender":currentJob.status==="completed"?"Selesai":currentJob.status==="failed"?"Gagal":currentJob.status}</span></div>
+          <div style={{height:7,background:"#333",borderRadius:20,overflow:"hidden",marginTop:10}}><div style={{height:"100%",width:currentJob.progress+"%",background:"#83b6a2"}}/></div>
+          <p style={{fontSize:11,color:"var(--muted)",margin:"7px 0 0"}}>{currentJob.progress}% · ID {currentJob.id}</p>
+          {currentJob.output_drive_id&&<a href={"https://drive.google.com/file/d/"+currentJob.output_drive_id+"/view"} target="_blank" rel="noreferrer" style={{display:"inline-block",marginTop:10,color:"#a9d3c8"}}>Buka hasil Shorts di Google Drive ↗</a>}
+        </div>}
+        <div className="panel-footer" style={{marginTop:16}}><span>Wajib tiga video A, B, C. Render Shorts berjalan di worker terpisah dan tidak menyentuh antrean video panjang.</span><button type="button" className="primary" disabled={busy||!scenes.every(scene => files[scene.key] || uploaded[scene.key])} onClick={importFlowVideos}>{busy?<><LoaderCircle size={15} className="spin"/> Mengimpor…</>:<><UploadCloud size={15}/> Impor ke KBMusik</>}</button></div>
       </section>
     </main>
   );
