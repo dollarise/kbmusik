@@ -135,7 +135,7 @@ export default function YouTubeLivePage() {
   return (
     <div className="shell live-workspace-shell">
       <aside className="sidebar">
-        <div className="brand"><span className="brand-mark"><RadioTower size={19}/></span><span>KBMusik<small>LIVE WORKSPACE</small></span></div>
+        <div className="brand"><span className="brand-mark brand-logo-mark"><img src="/kbmusik-symbol.svg" alt="KBMusik logo"/></span><span>KBMusik<small>LIVE WORKSPACE</small></span></div>
         <div className="workspace-label">MENU UTAMA</div>
         <nav>
           <a className={isLivePage ? "nav-item" : "nav-item active"} href="/"><Video size={17}/>Video Live</a>
