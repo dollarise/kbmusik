@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Clapperboard, Sparkles, MessageCircle, Eye, WandSparkles, Volume2, CalendarDays, CheckCircle2, UploadCloud, LoaderCircle, AlertCircle } from "lucide-react";
+import { Clapperboard, Sparkles, MessageCircle, Eye, WandSparkles, Volume2, CalendarDays, CheckCircle2, UploadCloud, LoaderCircle, AlertCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 const series = [
@@ -138,7 +138,6 @@ export default function YouTubeShortsPage() {
   return (
     <main className="video-page">
       <header className="video-header">
-        <a href="/" className="back-link"><ArrowLeft size={16}/> Kembali ke KBMusik</a>
         <div className="video-header-title">
           <span className="eyebrow">STILLORA AMBIENT / SHORT-FORM</span>
           <h1>YouTube Shorts</h1>
