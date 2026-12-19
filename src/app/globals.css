@@ -51,3 +51,5 @@
 /* LIVE workspace sidebar layout */
 .live-workspace-shell{width:100%;min-height:100vh}.live-workspace-shell .main-area{flex:1;min-width:0}.live-workspace-shell .video-page{width:100%;max-width:none;margin:0;min-height:100vh}.live-workspace-shell .sidebar nav{display:grid;gap:5px}.live-workspace-shell .nav-item{white-space:nowrap}
 @media(max-width:650px){.live-workspace-shell .sidebar{width:190px;flex-shrink:0;padding:20px 10px}.live-workspace-shell .brand{padding:0 5px 30px}.live-workspace-shell .brand>span:last-child,.live-workspace-shell .workspace-label,.live-workspace-shell .nav-item:not(.active){display:flex}.live-workspace-shell .nav-item{justify-content:flex-start;padding:0 10px}.live-workspace-shell .sidebar-bottom{font-size:10px;justify-content:flex-start;padding:14px 7px}.live-workspace-shell .version{display:none}}
+
+.brand-mark.brand-logo-mark{width:48px;height:37px;background:transparent;border-radius:0;overflow:visible;flex-shrink:0}.brand-logo-mark img{display:block;width:48px;height:37px;object-fit:contain}
