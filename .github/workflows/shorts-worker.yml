@@ -25,7 +25,7 @@ jobs:
       - name: Run Shorts worker
         working-directory: shorts-worker
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_URL: https://ebaicpkefdmkuzdmafib.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SHORTS_WORKER_ID: github-actions-shorts-${{ github.run_id }}
           POLL_INTERVAL_MS: "10000"
