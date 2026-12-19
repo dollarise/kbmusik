@@ -326,7 +326,7 @@ export default function YouTubeShortsPage() {
           <span className="eyebrow">LANGKAH 02 / MUSIK LATAR</span>
           <h3 style={{fontSize:15,margin:"7px 0 5px"}}>Pilih musik untuk Shorts</h3>
           <p style={{fontSize:11,color:"var(--muted)",margin:"0 0 12px"}}>KBMusik menganalisis energi dan perubahan beat, lalu memilih bagian paling kuat sepanjang 22 detik.</p>
-          <select value={selectedMusicId} onChange={e=>setSelectedMusicId(e.target.value)} disabled={busy||musicLoading||musicAssets.length===0} style={{width:"100%",maxWidth:520,padding:"10px 12px",borderRadius:8,border:"1px solid var(--line)",background:"var(--surface)",color:"var(--text)"}}>
+          <select value={selectedMusicId} onChange={e=>{const id=e.target.value;setSelectedMusicId(id);const asset=musicAssets.find(item=>item.storage_path===id);const saved=asset?.metadata?.audio_analysis as AudioAnalysis|undefined;setMusicAnalysis(saved??null);}} disabled={busy||musicLoading||musicAssets.length===0} style={{width:"100%",maxWidth:520,padding:"10px 12px",borderRadius:8,border:"1px solid var(--line)",background:"var(--surface)",color:"var(--text)"}}>
             {musicLoading ? <option value="">Memuat koleksi musik…</option> : musicAssets.length===0 ? <option value="">Belum ada musik di koleksi audio</option> : musicAssets.map(asset=><option key={asset.id} value={asset.storage_path}>{asset.name}</option>)}
           </select>
           <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:9,marginTop:12}}>
