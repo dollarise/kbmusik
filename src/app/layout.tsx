@@ -5,7 +5,7 @@ import WorkspaceFrame from "@/components/workspace-frame";
 export const metadata: Metadata = {
   title: "KBMusik",
   description: "Create, render, and publish ambient videos.",
-  icons: { icon: "/kbmusik-symbol.svg" },
+  icons: { icon: "/favicon.svg", shortcut: "/favicon.svg", apple: "/favicon.svg" },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
