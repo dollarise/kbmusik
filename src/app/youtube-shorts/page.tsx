@@ -24,7 +24,7 @@ const transformScenes = [
 ];
 
 type Uploaded = { name: string; driveId: string; size: number };
-type MusicAsset = { id: string; name: string; storage_path: string; mime_type: string | null };
+type MusicAsset = { id: string; name: string; storage_path: string; mime_type: string | null; metadata?: Record<string, unknown> | null };\ntype AudioAnalysis = { duration: number; startSeconds: number; windowSeconds: number; score: number; reason: string };
 
 export default function YouTubeShortsPage() {
   const [selected, setSelected] = useState(series[0].id);
@@ -33,7 +33,7 @@ export default function YouTubeShortsPage() {
   const [musicAssets, setMusicAssets] = useState<MusicAsset[]>([]);
   const [selectedMusicId, setSelectedMusicId] = useState("");
   const [musicFile, setMusicFile] = useState<File | null>(null);
-  const [musicUploading, setMusicUploading] = useState(false);
+  const [musicUploading, setMusicUploading] = useState(false);\n  const [musicAnalysis, setMusicAnalysis] = useState<AudioAnalysis | null>(null);
   const musicInputRef = useRef<HTMLInputElement | null>(null);
   const [musicLoading, setMusicLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -55,7 +55,7 @@ export default function YouTubeShortsPage() {
         return;
       }
       const { data, error } = await supabase.from("media_assets")
-        .select("id,name,storage_path,mime_type")
+        .select("id,name,storage_path,mime_type,metadata")
         .eq("user_id", auth.user.id)
         .eq("asset_type", "audio")
         .order("created_at", { ascending: false });
@@ -125,6 +125,48 @@ export default function YouTubeShortsPage() {
     return driveId;
   }
 
+  async function analyzeMusic(file: File): Promise<AudioAnalysis> {
+    const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioContextClass) throw new Error("Browser ini belum mendukung analisis audio.");
+    if (file.size > 80 * 1024 * 1024) throw new Error("Untuk menjaga RAM browser, ukuran file analisis dibatasi 80 MB.");
+    const context = new AudioContextClass();
+    try {
+      const decoded = await context.decodeAudioData(await file.arrayBuffer());
+      const duration = decoded.duration;
+      if (!Number.isFinite(duration) || duration <= 0) throw new Error("Durasi musik tidak dapat dibaca.");
+      const windowSeconds = Math.min(22, duration);
+      const channel = decoded.getChannelData(0);
+      const sampleRate = decoded.sampleRate;
+      const frameSeconds = 0.1;
+      const frameSize = Math.max(1, Math.floor(sampleRate * frameSeconds));
+      const energy: number[] = [];
+      for (let start = 0; start < channel.length; start += frameSize) {
+        const end = Math.min(channel.length, start + frameSize);
+        let sum = 0;
+        for (let i = start; i < end; i += 4) sum += channel[i] * channel[i];
+        energy.push(Math.sqrt(sum / Math.max(1, Math.ceil((end - start) / 4))));
+      }
+      const win = Math.max(1, Math.floor(windowSeconds / frameSeconds));
+      const hop = 5;
+      let bestStart = 0, bestScore = -1;
+      for (let i = 0; i + win <= energy.length; i += hop) {
+        const slice = energy.slice(i, i + win);
+        const mean = slice.reduce((a, b) => a + b, 0) / slice.length;
+        let rises = 0;
+        for (let j = 1; j < slice.length; j++) rises += Math.max(0, slice[j] - slice[j - 1]);
+        const score = mean * 0.72 + (rises / Math.max(1, slice.length - 1)) * 0.28;
+        if (score > bestScore) { bestScore = score; bestStart = i * frameSeconds; }
+      }
+      return {
+        duration: Math.round(duration * 10) / 10,
+        startSeconds: Math.round(bestStart * 10) / 10,
+        windowSeconds: Math.round(windowSeconds * 10) / 10,
+        score: Math.round(bestScore * 10000) / 10000,
+        reason: "Dipilih dari kombinasi energi audio rata-rata dan kenaikan beat agar bagian paling hidup masuk ke Shorts."
+      };
+    } finally { await context.close(); }
+  }
+
   async function uploadMusicFile() {
     if (!musicFile) { setStatus({type:"error",text:"Pilih file musik MP3 atau audio terlebih dahulu."}); return; }
     if (!musicFile.type.startsWith("audio/") && !/\\.(mp3|wav|m4a|aac|ogg)$/i.test(musicFile.name)) { setStatus({type:"error",text:"File musik harus berupa MP3, WAV, M4A, AAC, atau OGG."}); return; }
@@ -168,10 +210,10 @@ export default function YouTubeShortsPage() {
       const { error: dbError } = await supabase.from("media_assets").insert({
         user_id: userData.user.id, asset_type: "audio", name: file.name, storage_path: driveId,
         mime_type: file.type || "audio/mpeg", size_bytes: file.size,
-        metadata: { provider: "google_drive", drive_file_id: driveId, workflow: "youtube_shorts", source: "suno" },
+        metadata: { provider: "google_drive", drive_file_id: driveId, workflow: "youtube_shorts", source: "suno", audio_analysis: analysis },
       });
       if (dbError) throw dbError;
-      const asset: MusicAsset = { id: driveId, name: file.name, storage_path: driveId, mime_type: file.type || "audio/mpeg" };
+      const asset: MusicAsset = { id: driveId, name: file.name, storage_path: driveId, mime_type: file.type || "audio/mpeg", metadata: { audio_analysis: analysis } };
       setMusicAssets(prev => [asset, ...prev]);
       setSelectedMusicId(driveId);
       setMusicFile(null);
@@ -202,7 +244,7 @@ export default function YouTubeShortsPage() {
       setProgress(100);
       setStatus({type:"info",text:"Membuat antrean render Shorts terpisah…"});
       const { data, error } = await supabase.functions.invoke("shorts-enqueue", {
-        body: { series_id: selected, scene_drive_ids: sceneIds, music_drive_id: selectedMusicId },
+        body: { series_id: selected, scene_drive_ids: sceneIds, music_drive_id: selectedMusicId, music_start_seconds: musicAnalysis?.startSeconds ?? 0 },
       });
       if (error) throw error;
       if (!data?.success || !data?.job?.id) throw new Error(data?.error || "Antrean Shorts gagal dibuat.");
@@ -281,17 +323,17 @@ export default function YouTubeShortsPage() {
         <div style={{marginTop:16,border:"1px solid var(--line)",borderRadius:10,padding:14}}>
           <span className="eyebrow">LANGKAH 02 / MUSIK LATAR</span>
           <h3 style={{fontSize:15,margin:"7px 0 5px"}}>Pilih musik untuk Shorts</h3>
-          <p style={{fontSize:11,color:"var(--muted)",margin:"0 0 12px"}}>Musik dari koleksi audio akunmu akan digabungkan ke video final selama 22 detik.</p>
+          <p style={{fontSize:11,color:"var(--muted)",margin:"0 0 12px"}}>KBMusik menganalisis energi dan perubahan beat, lalu memilih bagian paling kuat sepanjang 22 detik.</p>
           <select value={selectedMusicId} onChange={e=>setSelectedMusicId(e.target.value)} disabled={busy||musicLoading||musicAssets.length===0} style={{width:"100%",maxWidth:520,padding:"10px 12px",borderRadius:8,border:"1px solid var(--line)",background:"var(--surface)",color:"var(--text)"}}>
             {musicLoading ? <option value="">Memuat koleksi musik…</option> : musicAssets.length===0 ? <option value="">Belum ada musik di koleksi audio</option> : musicAssets.map(asset=><option key={asset.id} value={asset.storage_path}>{asset.name}</option>)}
           </select>
           <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:9,marginTop:12}}>
             <input ref={musicInputRef} type="file" accept="audio/mpeg,audio/mp3,audio/wav,audio/mp4,audio/aac,audio/ogg,.mp3,.wav,.m4a,.aac,.ogg" hidden onChange={e=>setMusicFile(e.target.files?.[0]||null)}/>
             <button type="button" className="secondary" disabled={busy||musicUploading} onClick={()=>musicInputRef.current?.click()} style={{display:"inline-flex",alignItems:"center",gap:7}}><UploadCloud size={14}/>Pilih musik Suno</button>
-            <span style={{fontSize:11,color:"var(--muted)"}}>{musicFile ? musicFile.name : "MP3 / WAV / M4A · Maks. 200 MB"}</span>
+            <span style={{fontSize:11,color:"var(--muted)"}}>{musicFile ? musicFile.name : "MP3 / WAV / M4A · Analisis file maks. 80 MB"}</span>
             <button type="button" className="primary" disabled={!musicFile||musicUploading||busy} onClick={uploadMusicFile} style={{display:"inline-flex",alignItems:"center",gap:7}}>{musicUploading?<><LoaderCircle size={14} className="spin"/> Mengunggah musik…</>: "Upload musik"}</button>
           </div>
-          {!musicLoading&&musicAssets.length===0&&<p style={{fontSize:11,color:"var(--muted)",margin:"8px 0 0"}}>Belum ada musik di koleksi. Pilih musik Suno di atas lalu upload langsung dari perangkatmu.</p>}
+          {musicAnalysis&&<div style={{marginTop:12,padding:12,border:"1px solid #344b46",borderRadius:8,background:"#14201f",fontSize:11,color:"#dcebe5"}}><b>Analisis musik selesai</b><p style={{margin:"6px 0 0"}}>Durasi: {musicAnalysis.duration}s · Potongan terpilih: {musicAnalysis.startSeconds}s–{(musicAnalysis.startSeconds+musicAnalysis.windowSeconds).toFixed(1)}s ({musicAnalysis.windowSeconds}s)</p><p style={{margin:"5px 0 0",color:"#a9d3c8"}}>{musicAnalysis.reason}</p></div>}\n          {!musicLoading&&musicAssets.length===0&&<p style={{fontSize:11,color:"var(--muted)",margin:"8px 0 0"}}>Belum ada musik di koleksi. Pilih musik Suno di atas lalu upload langsung dari perangkatmu.</p>}
         </div>
         {busy&&<div style={{marginTop:16}}><div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:7}}><span>Mengunggah ke Google Drive</span><span>{progress}%</span></div><div style={{height:7,background:"#333",borderRadius:20,overflow:"hidden"}}><div style={{height:"100%",width:progress+"%",background:"#83b6a2",transition:"width .2s"}}/></div></div>}
         {status&&<div className={"studio-feedback "+(status.type==="error"?"error":"success")} style={{marginTop:15}}>{status.type==="error"?<AlertCircle size={16}/>:status.type==="success"?<CheckCircle2 size={16}/>:<LoaderCircle size={16} className="spin"/>}<span>{status.text}</span></div>}
