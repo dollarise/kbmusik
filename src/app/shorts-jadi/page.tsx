@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Clapperboard, ExternalLink, LoaderCircle, RefreshCw, Video } from "lucide-react";
+import { Clapperboard, ExternalLink, LoaderCircle, RefreshCw, Video } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 type ShortJob = {
@@ -50,7 +50,6 @@ export default function ShortsJadiPage() {
   return (
     <main className="video-page">
       <header className="video-header">
-        <a href="/" className="back-link"><ArrowLeft size={16}/> Kembali ke KBMusik</a>
         <div className="video-header-title">
           <span className="eyebrow">STILLORA AMBIENT / SHORT-FORM</span>
           <h1>Short Jadi</h1>
