@@ -24,7 +24,8 @@ const transformScenes = [
 ];
 
 type Uploaded = { name: string; driveId: string; size: number };
-type MusicAsset = { id: string; name: string; storage_path: string; mime_type: string | null; metadata?: Record<string, unknown> | null };\ntype AudioAnalysis = { duration: number; startSeconds: number; windowSeconds: number; score: number; reason: string };
+type MusicAsset = { id: string; name: string; storage_path: string; mime_type: string | null; metadata?: Record<string, unknown> | null };
+type AudioAnalysis = { duration: number; startSeconds: number; windowSeconds: number; score: number; reason: string };
 
 export default function YouTubeShortsPage() {
   const [selected, setSelected] = useState(series[0].id);
@@ -33,7 +34,8 @@ export default function YouTubeShortsPage() {
   const [musicAssets, setMusicAssets] = useState<MusicAsset[]>([]);
   const [selectedMusicId, setSelectedMusicId] = useState("");
   const [musicFile, setMusicFile] = useState<File | null>(null);
-  const [musicUploading, setMusicUploading] = useState(false);\n  const [musicAnalysis, setMusicAnalysis] = useState<AudioAnalysis | null>(null);
+  const [musicUploading, setMusicUploading] = useState(false);
+  const [musicAnalysis, setMusicAnalysis] = useState<AudioAnalysis | null>(null);
   const musicInputRef = useRef<HTMLInputElement | null>(null);
   const [musicLoading, setMusicLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -333,7 +335,8 @@ export default function YouTubeShortsPage() {
             <span style={{fontSize:11,color:"var(--muted)"}}>{musicFile ? musicFile.name : "MP3 / WAV / M4A · Analisis file maks. 80 MB"}</span>
             <button type="button" className="primary" disabled={!musicFile||musicUploading||busy} onClick={uploadMusicFile} style={{display:"inline-flex",alignItems:"center",gap:7}}>{musicUploading?<><LoaderCircle size={14} className="spin"/> Mengunggah musik…</>: "Upload musik"}</button>
           </div>
-          {musicAnalysis&&<div style={{marginTop:12,padding:12,border:"1px solid #344b46",borderRadius:8,background:"#14201f",fontSize:11,color:"#dcebe5"}}><b>Analisis musik selesai</b><p style={{margin:"6px 0 0"}}>Durasi: {musicAnalysis.duration}s · Potongan terpilih: {musicAnalysis.startSeconds}s–{(musicAnalysis.startSeconds+musicAnalysis.windowSeconds).toFixed(1)}s ({musicAnalysis.windowSeconds}s)</p><p style={{margin:"5px 0 0",color:"#a9d3c8"}}>{musicAnalysis.reason}</p></div>}\n          {!musicLoading&&musicAssets.length===0&&<p style={{fontSize:11,color:"var(--muted)",margin:"8px 0 0"}}>Belum ada musik di koleksi. Pilih musik Suno di atas lalu upload langsung dari perangkatmu.</p>}
+          {musicAnalysis&&<div style={{marginTop:12,padding:12,border:"1px solid #344b46",borderRadius:8,background:"#14201f",fontSize:11,color:"#dcebe5"}}><b>Analisis musik selesai</b><p style={{margin:"6px 0 0"}}>Durasi: {musicAnalysis.duration}s · Potongan terpilih: {musicAnalysis.startSeconds}s–{(musicAnalysis.startSeconds+musicAnalysis.windowSeconds).toFixed(1)}s ({musicAnalysis.windowSeconds}s)</p><p style={{margin:"5px 0 0",color:"#a9d3c8"}}>{musicAnalysis.reason}</p></div>}
+          {!musicLoading&&musicAssets.length===0&&<p style={{fontSize:11,color:"var(--muted)",margin:"8px 0 0"}}>Belum ada musik di koleksi. Pilih musik Suno di atas lalu upload langsung dari perangkatmu.</p>}
         </div>
         {busy&&<div style={{marginTop:16}}><div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:7}}><span>Mengunggah ke Google Drive</span><span>{progress}%</span></div><div style={{height:7,background:"#333",borderRadius:20,overflow:"hidden"}}><div style={{height:"100%",width:progress+"%",background:"#83b6a2",transition:"width .2s"}}/></div></div>}
         {status&&<div className={"studio-feedback "+(status.type==="error"?"error":"success")} style={{marginTop:15}}>{status.type==="error"?<AlertCircle size={16}/>:status.type==="success"?<CheckCircle2 size={16}/>:<LoaderCircle size={16} className="spin"/>}<span>{status.text}</span></div>}
