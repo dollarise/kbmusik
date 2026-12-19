@@ -100,11 +100,12 @@ async function render(job) {
     const outro = "A, B, or C? Tell us in the comments!";
     const font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
     const filters = [
+      "[2:v]split=2[cscene][coutro]",
       "[0:v]trim=duration=5,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":text='A  |  COZY RAINY CABIN':fontcolor=white:fontsize=48:borderw=3:bordercolor=black@0.7:x=(w-text_w)/2:y=h-230[v0]",
       "[1:v]trim=duration=5,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":text='B  |  TROPICAL PARADISE':fontcolor=white:fontsize=48:borderw=3:bordercolor=black@0.7:x=(w-text_w)/2:y=h-230[v1]",
-      "[2:v]trim=duration=5,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":text='C  |  NORTHERN LIGHTS':fontcolor=white:fontsize=48:borderw=3:bordercolor=black@0.7:x=(w-text_w)/2:y=h-230[v2]",
+      "[cscene]trim=duration=5,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":text='C  |  NORTHERN LIGHTS':fontcolor=white:fontsize=48:borderw=3:bordercolor=black@0.7:x=(w-text_w)/2:y=h-230[v2]",
       "[0:v]trim=duration=2,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":text='" + intro + "':fontcolor=white:fontsize=54:borderw=3:bordercolor=black@0.8:line_spacing=12:x=(w-text_w)/2:y=(h-text_h)/2[v3]",
-      "[2:v]trim=duration=5,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":text='" + outro + "':fontcolor=white:fontsize=52:borderw=3:bordercolor=black@0.8:line_spacing=12:x=(w-text_w)/2:y=(h-text_h)/2[v4]",
+      "[coutro]trim=duration=5,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":text='" + outro + "':fontcolor=white:fontsize=52:borderw=3:bordercolor=black@0.8:line_spacing=12:x=(w-text_w)/2:y=(h-text_h)/2[v4]",
       "[v3][v0][v1][v2][v4]concat=n=5:v=1:a=0,format=yuv420p[vout]",
     ];
     const args = ["-hide_banner", "-y", ...inputs, "-filter_complex", filters.join(";"), "-map", "[vout]"];
