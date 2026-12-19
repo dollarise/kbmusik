@@ -80,6 +80,7 @@ export default function YouTubeShortsPage() {
     });
     if (dbError) throw dbError;
     setUploaded(prev => ({ ...prev, [key]: { name: file.name, driveId, size: file.size } }));
+    return driveId;
   }
 
   async function importFlowVideos() {
