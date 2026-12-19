@@ -18,7 +18,7 @@ const idleExitMs = Number(process.env.IDLE_EXIT_MS || 350000);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function fitTextToTwoLines(value) {
-  const words = value.replace(/\\s+/g, " ").trim().split(" ");
+  const words = value.replace(/\s+/g, " ").trim().split(" ");
   if (words.length < 2) return { text: words.join(" "), fontSize: 48 };
   let best = words.join(" "), bestDiff = Infinity, maxLength = best.length;
   for (let i = 1; i < words.length; i++) {
@@ -117,8 +117,10 @@ async function render(job) {
     const introText = path.join(dir, "intro.txt");
     const outroText = path.join(dir, "outro.txt");
     const isTransform = job.series_id === "transform";
-    await writeFile(introText, isTransform ? "FROM ORDINARY\\nTO EXTRAORDINARY..." : "You can escape to\\nONE place tonight...", "utf8");
-    await writeFile(outroText, isTransform ? "BEFORE or AFTER?\\nTell us below!" : "A, B, or C?\\nTell us in the comments!", "utf8");
+    const intro = fitTextToTwoLines(isTransform ? "FROM ORDINARY TO EXTRAORDINARY..." : "You can escape to ONE place tonight...");
+    const outro = fitTextToTwoLines(isTransform ? "BEFORE or AFTER? Tell us below!" : "A, B, or C? Tell us in the comments!");
+    await writeFile(introText, intro.text.replace("\\n", "\n"), "utf8");
+    await writeFile(outroText, outro.text.replace("\\n", "\n"), "utf8");
     const font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
     const labels = isTransform
       ? ["BEFORE", "THE TRANSFORMATION", "AFTER"]
