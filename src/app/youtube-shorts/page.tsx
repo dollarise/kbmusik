@@ -39,6 +39,7 @@ export default function YouTubeShortsPage() {
   const [currentJob, setCurrentJob] = useState<{id:string;status:string;progress:number;output_drive_id?:string|null;error_message?:string|null}|null>(null);
   const refs = useRef<Record<string, HTMLInputElement|null>>({ A:null, B:null, C:null });
   const active = series.find((item) => item.id === selected) ?? series[0];
+  // Select the scene definitions that match the active Shorts series.
   const activeScenes = selected === "transform" ? transformScenes : scenes;
   const supabase = createClient();
   useEffect(() => {
