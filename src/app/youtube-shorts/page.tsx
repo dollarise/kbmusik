@@ -17,6 +17,11 @@ const scenes = [
   { key: "B", title: "Tropical Paradise", hint: "Video Flow untuk pilihan B" },
   { key: "C", title: "Northern Lights Retreat", hint: "Video Flow untuk pilihan C" },
 ];
+const transformScenes = [
+  { key: "A", title: "Before", hint: "Kondisi ruangan sebelum perubahan" },
+  { key: "B", title: "Transformation", hint: "Proses perubahan visual" },
+  { key: "C", title: "After", hint: "Hasil akhir setelah transformasi" },
+];
 
 type Uploaded = { name: string; driveId: string; size: number };
 type MusicAsset = { id: string; name: string; storage_path: string; mime_type: string | null };
@@ -33,7 +38,7 @@ export default function YouTubeShortsPage() {
   const [status, setStatus] = useState<{type:"success"|"error"|"info";text:string}|null>(null);
   const [currentJob, setCurrentJob] = useState<{id:string;status:string;progress:number;output_drive_id?:string|null;error_message?:string|null}|null>(null);
   const refs = useRef<Record<string, HTMLInputElement|null>>({ A:null, B:null, C:null });
-  const active = series.find((item) => item.id === selected) ?? series[0];
+  const active = series.find((item) => item.id === selected) ?? series[0];\n  const activeScenes = selected === "transform" ? transformScenes : scenes;
   const supabase = createClient();
   useEffect(() => {
     let active = true;
@@ -108,7 +113,7 @@ export default function YouTubeShortsPage() {
       storage_path: driveId,
       mime_type: file.type || "video/mp4",
       size_bytes: file.size,
-      metadata: { provider: "google_drive", drive_file_id: driveId, workflow: "youtube_shorts", series: "choose", scene: key, scene_title: scenes.find(s => s.key === key)?.title },
+      metadata: { provider: "google_drive", drive_file_id: driveId, workflow: "youtube_shorts", series: selected, scene: key, scene_title: activeScenes.find(s => s.key === key)?.title },
     });
     if (dbError) throw dbError;
     setUploaded(prev => ({ ...prev, [key]: { name: file.name, driveId, size: file.size } }));
@@ -116,7 +121,7 @@ export default function YouTubeShortsPage() {
   }
 
   async function importFlowVideos() {
-    if (!scenes.every(scene => files[scene.key] || uploaded[scene.key])) {
+    if (!activeScenes.every(scene => files[scene.key] || uploaded[scene.key])) {
       setStatus({type:"error",text:"Lengkapi ketiga video Flow pilihan A, B, dan C sebelum membuat Shorts."});
       return;
     }
@@ -125,7 +130,7 @@ export default function YouTubeShortsPage() {
     setStatus({type:"info",text:"Menyimpan video Flow ke Google Drive…"});
     try {
       const sceneIds: Record<string,string> = {};
-      for (const scene of scenes) {
+      for (const scene of activeScenes) {
         const existingId = uploaded[scene.key]?.driveId;
         const selectedFile = files[scene.key];
         const driveId = existingId || (selectedFile ? await uploadScene(scene.key, selectedFile) : "");
@@ -135,7 +140,7 @@ export default function YouTubeShortsPage() {
       setProgress(100);
       setStatus({type:"info",text:"Membuat antrean render Shorts terpisah…"});
       const { data, error } = await supabase.functions.invoke("shorts-enqueue", {
-        body: { scene_drive_ids: sceneIds, music_drive_id: selectedMusicId },
+        body: { series_id: selected, scene_drive_ids: sceneIds, music_drive_id: selectedMusicId },
       });
       if (error) throw error;
       if (!data?.success || !data?.job?.id) throw new Error(data?.error || "Antrean Shorts gagal dibuat.");
@@ -203,7 +208,7 @@ export default function YouTubeShortsPage() {
       <section className="youtube-publications-panel" style={{marginTop:18}}>
         <div className="card-heading"><div><span className="eyebrow">LANGKAH 01 / IMPOR VISUAL FLOW</span><h2 style={{marginTop:6}}>Masukkan video ke KBMusik</h2><p>Unduh hasil Flow, lalu pilih file di sini. KBMusik akan menyimpannya ke folder YouTube di Google Drive.</p></div><UploadCloud size={23} color="#a9d3c8"/></div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12,marginTop:16}}>
-          {scenes.map(scene=><div key={scene.key} style={{border:"1px solid var(--line)",borderRadius:10,padding:14}}>
+          {activeScenes.map(scene=><div key={scene.key} style={{border:"1px solid var(--line)",borderRadius:10,padding:14}}>
             <span className="eyebrow">PILIHAN {scene.key}</span><h3 style={{margin:"7px 0 4px",fontSize:15}}>{scene.title}</h3><p style={{fontSize:11,color:"var(--muted)",margin:"0 0 12px"}}>{scene.hint}</p>
             <input ref={el=>{refs.current[scene.key]=el;}} type="file" accept="video/*" hidden onChange={e=>setFiles(prev=>({...prev,[scene.key]:e.target.files?.[0]||null}))}/>
             <button type="button" className="secondary" disabled={busy} onClick={()=>refs.current[scene.key]?.click()} style={{display:"inline-flex",alignItems:"center",gap:7}}><UploadCloud size={14}/>{files[scene.key]?"Ganti file":"Pilih video Flow"}</button>
@@ -228,7 +233,7 @@ export default function YouTubeShortsPage() {
           <p style={{fontSize:11,color:"var(--muted)",margin:"7px 0 0"}}>{currentJob.progress}% · ID {currentJob.id}</p>
           {currentJob.output_drive_id&&<a href={"https://drive.google.com/file/d/"+currentJob.output_drive_id+"/view"} target="_blank" rel="noreferrer" style={{display:"inline-block",marginTop:10,color:"#a9d3c8"}}>Buka hasil Shorts di Google Drive ↗</a>}
         </div>}
-        <div className="panel-footer" style={{marginTop:16}}><span>Wajib tiga video A, B, C dan satu musik latar. Audio otomatis digabungkan ke hasil Shorts.</span><button type="button" className="primary" disabled={busy||musicLoading||!selectedMusicId||!scenes.every(scene => files[scene.key] || uploaded[scene.key])} onClick={importFlowVideos}>{busy?<><LoaderCircle size={15} className="spin"/> Mengimpor…</>:<><UploadCloud size={15}/> Impor ke KBMusik</>}</button></div>
+        <div className="panel-footer" style={{marginTop:16}}><span>{selected === "transform" ? "Wajib video BEFORE, TRANSFORMATION, AFTER dan satu musik latar." : "Wajib tiga video A, B, C dan satu musik latar."} Audio otomatis digabungkan ke hasil Shorts.</span><button type="button" className="primary" disabled={busy||musicLoading||!selectedMusicId||!scenes.every(scene => files[scene.key] || uploaded[scene.key])} onClick={importFlowVideos}>{busy?<><LoaderCircle size={15} className="spin"/> Mengimpor…</>:<><UploadCloud size={15}/> Impor ke KBMusik</>}</button></div>
       </section>
     </main>
   );
