@@ -79,6 +79,7 @@ Deno.serve(async (req: Request) => {
       series_id: seriesId,
       scene_drive_ids: { A: scenes.A, B: scenes.B, C: scenes.C },
       music_drive_id: musicDriveId,
+      music_start_seconds: musicStartSeconds,
       status: "queued",
       progress: 0,
     }).select("id,title,status,progress,created_at").single();
