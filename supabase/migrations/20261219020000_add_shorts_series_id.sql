@@ -1,0 +1,1 @@
+alter table public.shorts_jobs add column if not exists series_id text not null default 'choose' check (series_id in ('choose','transform'));\n
