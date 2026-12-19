@@ -70,7 +70,7 @@ export default function YouTubeShortsPage() {
         setMusicAssets(assets);
         if (assets.length) {
           setSelectedMusicId(current => current || assets[0].storage_path);
-          setMusicAnalysis(assets[0].metadata?.audio_analysis as AudioAnalysis | undefined ?? null);
+          setMusicAnalysis((assets[0].metadata?.audio_analysis as AudioAnalysis | undefined) ?? null);
         }
       }
       setMusicLoading(false);
