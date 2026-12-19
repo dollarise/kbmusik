@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Film, LoaderCircle, Play, RotateCcw, Pause, CheckCircle2, AlertCircle } from "lucide-react";
+import { Film, LoaderCircle, Play, RotateCcw, Pause, CheckCircle2, AlertCircle } from "lucide-react";
 
 const MIN_VIDEO_SECONDS = 2;
 const TOTAL_LOOPS = 10;
@@ -99,7 +99,6 @@ export default function TesVideoPage() {
   return (
     <main className="video-page">
       <header className="video-header">
-        <a className="back-link" href="/"><ArrowLeft size={16}/> Studio</a>
         <div className="video-header-title">
           <div className="eyebrow">PRODUCTION TOOLS</div>
           <h1>Tes Video</h1>
