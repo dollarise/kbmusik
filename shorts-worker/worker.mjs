@@ -17,6 +17,25 @@ const pollMs = Number(process.env.POLL_INTERVAL_MS || 10000);
 const idleExitMs = Number(process.env.IDLE_EXIT_MS || 350000);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+function fitTextToTwoLines(value) {
+  const words = value.replace(/\\s+/g, " ").trim().split(" ");
+  if (words.length < 2) return { text: words.join(" "), fontSize: 48 };
+  let best = words.join(" "), bestDiff = Infinity, maxLength = best.length;
+  for (let i = 1; i < words.length; i++) {
+    const first = words.slice(0, i).join(" ");
+    const second = words.slice(i).join(" ");
+    const longest = Math.max(first.length, second.length);
+    const diff = Math.abs(first.length - second.length);
+    if (longest < maxLength || (longest === maxLength && diff < bestDiff)) {
+      maxLength = longest;
+      bestDiff = diff;
+      best = first + "\\n" + second;
+    }
+  }
+  const fontSize = Math.max(28, Math.min(48, Math.floor(48 * 30 / maxLength)));
+  return { text: best, fontSize };
+}
+
 async function driveRequest(body) {
   const response = await fetch(`${SUPABASE_URL}/functions/v1/drive-storage`, {
     method: "POST",
@@ -108,8 +127,8 @@ async function render(job) {
       "[2:v]split=2[cscene][coutro]",
       ...[0, 1].map((n) => "[" + n + ":v]trim=duration=5,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":text='" + labels[n] + "':fontcolor=white:fontsize=48:borderw=3:bordercolor=black@0.7:x=(w-text_w)/2:y=h-230[v" + n + "]"),
       "[cscene]trim=duration=5,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":text='" + labels[2] + "':fontcolor=white:fontsize=48:borderw=3:bordercolor=black@0.7:x=(w-text_w)/2:y=h-230[v2]",
-      "[0:v]trim=duration=2,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":textfile=" + introText + ":expansion=none:fontcolor=white:fontsize=48:borderw=3:bordercolor=black@0.8:line_spacing=18:x=(w-text_w)/2:y=(h-text_h)/2[v3]",
-      "[coutro]trim=duration=5,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":textfile=" + outroText + ":expansion=none:fontcolor=white:fontsize=48:borderw=3:bordercolor=black@0.8:line_spacing=18:x=(w-text_w)/2:y=(h-text_h)/2[v4]",
+      "[0:v]trim=duration=2,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":textfile=" + introText + ":expansion=none:fontcolor=white:fontsize=" + intro.fontSize + ":borderw=3:bordercolor=black@0.8:line_spacing=18:x=(w-text_w)/2:y=(h-text_h)/2[v3]",
+      "[coutro]trim=duration=5,setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,drawtext=fontfile=" + font + ":textfile=" + outroText + ":expansion=none:fontcolor=white:fontsize=" + outro.fontSize + ":borderw=3:bordercolor=black@0.8:line_spacing=18:x=(w-text_w)/2:y=(h-text_h)/2[v4]",
       "[v3][v0][v1][v2][v4]concat=n=5:v=1:a=0,format=yuv420p[vout]",
     ];
     const args = ["-hide_banner", "-y", ...inputs, "-filter_complex", filters.join(";"), "-map", "[vout]"];
