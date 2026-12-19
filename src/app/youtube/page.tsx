@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CheckCircle2, ExternalLink, Loader2, RefreshCw, Youtube } from "lucide-react";
+import { CheckCircle2, ExternalLink, Loader2, RefreshCw, Youtube } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 type Connection = {
@@ -120,7 +120,6 @@ export default function YouTubePage() {
   return (
     <main className="video-page">
       <header className="video-header">
-        <a href="/" className="back-link"><ArrowLeft size={16}/> Studio</a>
         <div className="video-header-title"><span className="eyebrow">CHANNEL / INTEGRATION</span><h1>Publikasi YouTube</h1><p>Hubungkan channel agar video dan thumbnail dapat dikirim melalui OAuth resmi Google.</p></div>
         <button className="refresh-button" onClick={() => void loadConnection()} disabled={loading}><RefreshCw size={15}/> Muat ulang</button>
       </header>
