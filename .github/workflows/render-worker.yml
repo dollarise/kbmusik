@@ -7,7 +7,7 @@ concurrency:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,6 +30,6 @@ jobs:
           WORKER_ID: github-actions-${{ github.run_id }}
           POLL_INTERVAL_MS: "5000"
           IDLE_EXIT_MS: "350000"
-          FFMPEG_PRESET: veryfast
-          FFMPEG_CRF: "25"
+          FFMPEG_PRESET: faster
+          FFMPEG_CRF: "26"
         run: node worker.mjs
