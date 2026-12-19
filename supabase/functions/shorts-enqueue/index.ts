@@ -71,7 +71,8 @@ Deno.serve(async (req: Request) => {
     }
     const { data: job, error: insertError } = await admin.from("shorts_jobs").insert({
       user_id: userId,
-      title: seriesId === "transform" ? "Satisfying Transformations" : "Choose Your Escape",\n      series_id: seriesId,
+      title: seriesId === "transform" ? "Satisfying Transformations" : "Choose Your Escape",
+      series_id: seriesId,
       scene_drive_ids: { A: scenes.A, B: scenes.B, C: scenes.C },
       music_drive_id: musicDriveId,
       status: "queued",
