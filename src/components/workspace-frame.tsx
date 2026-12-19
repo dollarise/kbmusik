@@ -11,10 +11,10 @@ import { createClient } from "@/lib/supabase/client";
 const navigation = [
   { label: "YouTube Video", href: "/", icon: AudioWaveform },
   { label: "YouTube Shorts", href: "/youtube-shorts", icon: Clapperboard },
+  { label: "Video Jadi", href: "/video-jadi", icon: FolderOpen },
   { label: "Short Jadi", href: "/shorts-jadi", icon: Film },
   { label: "Antrean Render", href: "/antrean-render", icon: Gauge },
   { label: "Tes Video", href: "/tes-video", icon: Film },
-  { label: "Video Jadi", href: "/video-jadi", icon: FolderOpen },
   { label: "Publikasi YouTube", href: "/youtube", icon: Youtube },
   { label: "Live", href: "https://live.kbmusik.web.id/", icon: RadioTower, external: true },
   { label: "Pengaturan", href: "/pengaturan", icon: Settings2 },
