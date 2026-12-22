@@ -273,20 +273,17 @@ Deno.serve(async (req: Request) => {
       const assetId = String(body.asset_id || "");
       if (!assetId) return json({ error: "Video wajib dipilih." }, 400, req);
       const { data: asset, error: assetError } = await admin.from("media_assets")
-        .select("id,storage_path,mime_type").eq("id", assetId).eq("user_id", userId).maybeSingle();
+        .select("id,metadata,storage_path,mime_type").eq("id", assetId).eq("user_id", userId).maybeSingle();
       if (assetError || !asset || !asset.mime_type?.startsWith("video/") || !asset.storage_path) {
         return json({ error: "Video tidak ditemukan pada akun ini." }, 404, req);
       }
-      const { data: linkedSessions, error: linkedError } = await admin.from("youtube_live_sessions")
-        .select("id").eq("source_asset_id", assetId).limit(1);
-      if (linkedError) throw linkedError;
-      if (linkedSessions?.length) {
-        return json({ error: "Video ini sudah memiliki riwayat LIVE. Gunakan tombol Kembalikan ke Video Jadi agar riwayat tetap aman." }, 409, req);
-      }
-      const { error: deleteError } = await admin.from("media_assets").delete()
+      // Remove the video only from the LIVE workspace. Keep the media_assets row,
+      // Google Drive original, and any linked LIVE session history intact.
+      const metadata = { ...(asset.metadata || {}), live_selected: false };
+      const { error: updateError } = await admin.from("media_assets").update({ metadata })
         .eq("id", assetId).eq("user_id", userId);
-      if (deleteError) throw deleteError;
-      return json({ ok: true, drive_file_preserved: true }, req);
+      if (updateError) throw updateError;
+      return json({ ok: true, removed_from_live: true, drive_file_preserved: true, history_preserved: true }, req);
     }
 
     if (action === "select_asset" || action === "unselect_asset") {
