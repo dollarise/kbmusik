@@ -91,17 +91,19 @@ Deno.serve(async (req: Request) => {
       ? body.tags.map((tag: unknown) => String(tag).trim()).filter(Boolean).slice(0, 30)
       : [];
     const playlistId = body.playlist_id ? String(body.playlist_id) : null;
+    const privacyStatus = String(body.privacy_status || "public");
+    if (!["public", "private", "unlisted"].includes(privacyStatus)) return json({ error: "Pilihan privasi tidak valid." }, 400);
     if (existing) {
       const { data: updated, error: updateError } = await admin.from("youtube_publications")
         .update({
-          title, description, tags, playlist_id: playlistId, privacy_status: "private",
+          title, description, tags, playlist_id: playlistId, privacy_status: privacyStatus,
           scheduled_at: scheduledAt.toISOString(),
           status: "upload_requested", last_error: null, updated_at: new Date().toISOString(),
         })
         .eq("id", existing.id).eq("user_id", userId).is("youtube_video_id", null)
         .select("id,status,scheduled_at").maybeSingle();
       if (updateError || !updated) return json({ error: updateError?.message || "Permintaan upload tidak dapat dibuat." }, 409);
-      return json({ success: true, publication: updated, privacy_status: "private", scheduled_at: scheduledAt.toISOString() });
+      return json({ success: true, publication: updated, privacy_status: privacyStatus, scheduled_at: scheduledAt.toISOString() });
     }
 
     const { data: inserted, error: insertError } = await admin.from("youtube_publications").insert({
@@ -111,7 +113,7 @@ Deno.serve(async (req: Request) => {
       description,
       tags,
       playlist_id: playlistId,
-      privacy_status: "private",
+      privacy_status: privacyStatus,
       scheduled_at: scheduledAt.toISOString(),
       status: "upload_requested",
       idempotency_key: crypto.randomUUID(),
@@ -120,7 +122,7 @@ Deno.serve(async (req: Request) => {
       if (insertError?.code === "23505") return json({ error: "Judul ini sudah pernah digunakan. Periksa riwayat YouTube." }, 409);
       return json({ error: insertError?.message || "Permintaan upload gagal dibuat." }, 500);
     }
-    return json({ success: true, publication: inserted, privacy_status: "private", scheduled_at: scheduledAt.toISOString() });
+    return json({ success: true, publication: inserted, privacy_status: privacyStatus, scheduled_at: scheduledAt.toISOString() });
   } catch (error) {
     console.error("Scheduled YouTube upload request failed:", error);
     return json({ error: error instanceof Error ? error.message : "Permintaan upload gagal." }, 500);
