@@ -369,7 +369,21 @@ export default function VideoJadiPage() {
       body: { action: "delete_published_output", job_id: selectedJob.id },
     });
     if (deleteError || data?.error) {
-      setError(data?.error || deleteError?.message || "File hasil render gagal dihapus.");
+      let detail = data?.error || "";
+      const responseContext = (deleteError as any)?.context;
+      if (!detail && responseContext && typeof responseContext.clone === "function") {
+        try {
+          const responseBody = await responseContext.clone().json();
+          detail = responseBody?.error || responseBody?.message || responseBody?.msg || "";
+        } catch {
+          try {
+            detail = await responseContext.clone().text();
+          } catch {
+            detail = "";
+          }
+        }
+      }
+      setError(detail || deleteError?.message || "File hasil render gagal dihapus.");
     } else {
       setNotice("File MP4 hasil render dipindahkan ke Sampah Google Drive. Video YouTube tetap aman.");
       setOutputLink("");
