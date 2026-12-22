@@ -39,7 +39,9 @@ export default function VideoJadiPage() {
   const [publishTitle, setPublishTitle] = useState("");
   const [publishDescription, setPublishDescription] = useState("");
   const [publishTags, setPublishTags] = useState("");
-  const publishPrivacy = "public" as const;
+  const [publishPrivacy, setPublishPrivacy] = useState("public");
+  const [privacyEdits, setPrivacyEdits] = useState<Record<string, string>>({});
+  const [savingPrivacyId, setSavingPrivacyId] = useState("");
   const [youtubePlaylists, setYoutubePlaylists] = useState<Array<{id:string;title:string;privacyStatus:string}>>([]);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState("");
   const [publishDate, setPublishDate] = useState(() => { const d = new Date(); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; });
@@ -385,7 +387,8 @@ export default function VideoJadiPage() {
     if (!publishDate) { setError("Pilih tanggal tayang YouTube terlebih dahulu."); return; }
     const scheduledAt = new Date(`${publishDate}T09:00:00+07:00`).toISOString();
     if (new Date(scheduledAt).getTime() <= Date.now() + 10 * 60 * 1000) { setError("Tanggal tayang harus lebih dari 10 menit dari sekarang. Pilih tanggal berikutnya."); return; }
-    const confirmed = window.confirm(`Jadwalkan video ini tayang di YouTube pada ${publishDate} pukul 09.00 WIB? Video akan diunggah sebagai Private dan menjadi Public otomatis pada waktu tersebut.`);
+    const privacyLabel = publishPrivacy === "public" ? "Public sesuai jadwal" : publishPrivacy === "private" ? "Private" : "Unlisted langsung setelah upload";
+    const confirmed = window.confirm(`Jadwalkan video ini pada ${publishDate} pukul 09.00 WIB dengan privasi ${privacyLabel}?`);
     if (!confirmed) return;
     setPublishing(true); setPublishingJobId(job.id); setError(""); setNotice("");
     const title = job.title.trim();
@@ -403,7 +406,7 @@ export default function VideoJadiPage() {
       body: { action: "request_scheduled_upload", job_id: job.id, title, scheduled_at: scheduledAt,
         description: buildYouTubeDescription(job.title),
         tags: buildYouTubeTags(job.title).split(",").map((tag) => tag.trim()).filter(Boolean),
-        playlist_id: recommendPlaylistId(job.title, youtubePlaylists) || null },
+        playlist_id: recommendPlaylistId(job.title, youtubePlaylists) || null, privacy_status: publishPrivacy },
     });
     if (requestError || !data?.success) setError(data?.error || requestError?.message || "Permintaan upload tidak berhasil dibuat.");
     else {
@@ -413,6 +416,24 @@ export default function VideoJadiPage() {
       setJobPublicationStates(states ?? []);
     }
     setPublishing(false); setPublishingJobId("");
+  }
+
+  async function savePublicationPrivacy(publicationId: string) {
+    const privacy = privacyEdits[publicationId];
+    if (!privacy || !["public", "private", "unlisted"].includes(privacy) || savingPrivacyId) return;
+    setSavingPrivacyId(publicationId);
+    setError("");
+    setNotice("");
+    const { data, error: updateError } = await supabase.functions.invoke("youtube-oauth", {
+      body: { action: "update_video_privacy", publication_id: publicationId, privacy_status: privacy },
+    });
+    if (updateError || data?.error || !data?.success) {
+      setError(data?.error || updateError?.message || "Privasi video gagal diperbarui di YouTube.");
+    } else {
+      setPublicationRows((rows) => rows.map((row) => row.id === publicationId ? { ...row, privacy_status: privacy, status: privacy === "private" ? "uploaded_private" : privacy === "public" ? "published" : "published" } : row));
+      setNotice("Privasi video berhasil diperbarui di YouTube.");
+    }
+    setSavingPrivacyId("");
   }
 
   async function sendThumbnailToYouTube() {
@@ -513,7 +534,8 @@ export default function VideoJadiPage() {
               <label>Tanggal tayang di YouTube<input type="date" value={publishDate} min={new Date(Date.now() + 86400000).toISOString().slice(0,10)} onChange={(event) => setPublishDate(event.target.value)} /></label>
               <small className="publication-help">Video dijadwalkan tayang pukul 09.00 WIB pada tanggal yang dipilih.</small>
               <button type="button" className="refresh-button" onClick={() => void loadYoutubePlaylists()} disabled={loadingPlaylists}>{loadingPlaylists ? <Loader2 className="spin" size={14}/> : <RefreshCw size={14}/>} Muat ulang playlist</button>
-              <label>Privasi saat diunggah<input value="Private · menjadi Public sesuai jadwal" readOnly aria-readonly="true"/></label>
+              <label>Privasi YouTube<select value={publishPrivacy} onChange={(event) => setPublishPrivacy(event.target.value)}><option value="public">Public · tayang sesuai jadwal</option><option value="private">Private · hanya saya</option><option value="unlisted">Unlisted · siapa pun dengan link</option></select></label>
+              <small className="publication-help">{publishPrivacy === "public" ? "Video diunggah sebagai Private dan otomatis menjadi Public pada tanggal tayang." : publishPrivacy === "private" ? "Video tetap Private setelah upload dan tidak dipublikasikan otomatis." : "Video menjadi Unlisted segera setelah upload; tanggal tayang tidak menunda visibilitasnya."}</small>
               
             </div>
             <div className="youtube-note"><Youtube size={17}/><span><b>Riwayat publikasi</b><small>Status antrean dan tautan video YouTube untuk hasil render ini.</small></span></div>
@@ -526,6 +548,7 @@ export default function VideoJadiPage() {
                   {item.youtube_video_id && <a href={"https://www.youtube.com/watch?v=" + item.youtube_video_id} target="_blank" rel="noreferrer">Buka video ↗</a>}
                   {item.scheduled_at && <small>Tanggal tayang: {new Date(item.scheduled_at).toLocaleString("id-ID", { dateStyle: "full", timeStyle: "short", timeZone: "Asia/Jakarta" })} WIB</small>}
                   <small>Privasi: {item.privacy_status === "public" ? "Public" : item.privacy_status === "unlisted" ? "Unlisted" : "Private"}</small>
+                  {item.youtube_video_id && <div className="publication-privacy-edit"><select aria-label={"Ubah privasi " + item.title} value={privacyEdits[item.id] ?? item.privacy_status ?? "private"} onChange={(event) => setPrivacyEdits((current) => ({ ...current, [item.id]: event.target.value }))}><option value="public">Public</option><option value="private">Private</option><option value="unlisted">Unlisted</option></select><button type="button" className="refresh-button" onClick={() => void savePublicationPrivacy(item.id)} disabled={savingPrivacyId === item.id || (privacyEdits[item.id] ?? item.privacy_status) === item.privacy_status}>{savingPrivacyId === item.id ? <Loader2 className="spin" size={14}/> : <CheckCircle2 size={14}/>} Simpan privasi</button></div>}
                   {item.uploaded_at && <small>Diunggah: {new Date(item.uploaded_at).toLocaleString("id-ID")}</small>}
                   {item.last_error && <small className="publication-error">{item.last_error}</small>}
                 </div>
