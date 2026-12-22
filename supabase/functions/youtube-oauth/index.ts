@@ -199,6 +199,45 @@ Deno.serve(async (req: Request) => {
 
   try {
     const requestBody = await req.clone().json().catch(() => ({}));
+    if (requestBody.action === "update_video_privacy") {
+      const publicationId = String(requestBody.publication_id || "");
+      const privacyStatus = String(requestBody.privacy_status || "");
+      if (!publicationId || !["public", "private", "unlisted"].includes(privacyStatus)) {
+        return json({ error: "ID publikasi atau pilihan privasi tidak valid." }, 400);
+      }
+      const { data: publication, error: publicationError } = await admin.from("youtube_publications")
+        .select("id,youtube_video_id,status").eq("id", publicationId).eq("user_id", authData.user.id).maybeSingle();
+      if (publicationError || !publication?.youtube_video_id) return json({ error: "Video YouTube belum tersedia atau tidak ditemukan." }, 404);
+      if (!["published", "uploaded_private", "uploaded_scheduled"].includes(publication.status)) {
+        return json({ error: "Privasi hanya dapat diubah setelah video selesai diunggah." }, 409);
+      }
+      const { data: connection, error: connectionError } = await admin.from("youtube_connections")
+        .select("encrypted_refresh_token,scopes").eq("user_id", authData.user.id).maybeSingle();
+      if (connectionError || !connection?.encrypted_refresh_token) return json({ error: "Akun YouTube belum terhubung." }, 404);
+      if (!Array.isArray(connection.scopes) || !connection.scopes.includes("https://www.googleapis.com/auth/youtube.force-ssl")) {
+        return json({ error: "Izin mengubah privasi YouTube belum tersedia. Hubungkan ulang YouTube di Pengaturan." }, 403);
+      }
+      const refreshToken = await decryptToken(connection.encrypted_refresh_token);
+      const refreshed = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" }),
+      });
+      const tokens = await refreshed.json();
+      if (!refreshed.ok || !tokens.access_token) return json({ error: "Token YouTube gagal diperbarui." }, 502);
+      const youtubeResponse = await fetch("https://www.googleapis.com/youtube/v3/videos?part=status", {
+        method: "PUT",
+        headers: { Authorization: "Bearer " + tokens.access_token, "Content-Type": "application/json" },
+        body: JSON.stringify({ id: publication.youtube_video_id, status: { privacyStatus } }),
+      });
+      const youtubeResult = await youtubeResponse.json();
+      if (!youtubeResponse.ok) return json({ error: youtubeResult.error?.message || "YouTube menolak perubahan privasi." }, 502);
+      const nextStatus = privacyStatus === "private" ? "uploaded_private" : "published";
+      const { error: saveError } = await admin.from("youtube_publications").update({
+        privacy_status: privacyStatus, status: nextStatus, updated_at: new Date().toISOString(), last_error: null,
+      }).eq("id", publicationId).eq("user_id", authData.user.id);
+      if (saveError) return json({ error: "Privasi di YouTube berubah, tetapi riwayat KBMusik gagal diperbarui: " + saveError.message }, 500);
+      return json({ success: true, privacy_status: privacyStatus, status: nextStatus });
+    }
     if (requestBody.action === "list_playlists") {
       const { data: connection, error: connectionError } = await admin.from("youtube_connections")
         .select("encrypted_refresh_token,scopes").eq("user_id", authData.user.id).maybeSingle();
