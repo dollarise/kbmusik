@@ -337,7 +337,7 @@ async function processYouTubeUpload() {
     if (error) throw error;
     claimed = data;
   } else {
-    const staleBefore = new Date(Date.now() - 45 * 60 * 1000).toISOString();
+    const staleBefore = new Date(Date.now() - 5 * 60 * 1000).toISOString();
     const { data: staleRows, error: staleError } = await supabase.from("youtube_publications")
       .select(selectFields).eq("status", "uploading").lt("updated_at", staleBefore)
       .order("updated_at", { ascending: true }).limit(1);
@@ -345,7 +345,7 @@ async function processYouTubeUpload() {
     candidate = staleRows?.[0];
     if (!candidate) return false;
     const { data, error } = await supabase.from("youtube_publications")
-      .update({ updated_at: now })
+      .update({ updated_at: now, attempt_count: Number(candidate.attempt_count || 0) + 1 })
       .eq("id", candidate.id).eq("status", "uploading").eq("updated_at", candidate.updated_at)
       .select(selectFields).maybeSingle();
     if (error) throw error;
