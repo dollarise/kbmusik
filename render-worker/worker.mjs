@@ -323,7 +323,7 @@ async function processJob(job) {
 
 async function processYouTubeUpload() {
   const now = new Date().toISOString();
-  const selectFields = "id,user_id,production_job_id,title,description,tags,playlist_id,privacy_status,attempt_count,updated_at";
+  const selectFields = "id,user_id,production_job_id,title,description,tags,playlist_id,privacy_status,scheduled_at,attempt_count,updated_at";
   const { data: dueRows, error: listError } = await supabase.from("youtube_publications")
     .select(selectFields).eq("status", "upload_requested")
     .order("created_at", { ascending: true }).limit(1);
@@ -401,8 +401,10 @@ async function processYouTubeUpload() {
     console.log(`Publication ${candidate.id}: Drive download finished (${fileSize} bytes).`);
     if (!fileSize) throw new Error("File video kosong.");
 
+    const requestedPrivacy = ["public", "private", "unlisted"].includes(candidate.privacy_status) ? candidate.privacy_status : "public";
     const youtubeStatus = {
-      privacyStatus: "public",
+      privacyStatus: requestedPrivacy === "public" ? "private" : requestedPrivacy,
+      ...(requestedPrivacy === "public" && candidate.scheduled_at ? { publishAt: new Date(candidate.scheduled_at).toISOString() } : {}),
       selfDeclaredMadeForKids: false,
       containsSyntheticMedia: true,
     };
@@ -558,14 +560,15 @@ async function processYouTubeUpload() {
         }
       }
     }
+    const completedStatus = requestedPrivacy === "public" ? "uploaded_scheduled" : requestedPrivacy === "private" ? "uploaded_private" : "published";
     const { error: finishError } = await supabase.from("youtube_publications").update({
-      status: "published",
+      status: completedStatus,
       youtube_video_id: videoId, uploaded_at: new Date().toISOString(),
       updated_at: new Date().toISOString(), last_error: uploadWarning,
     }).eq("id", candidate.id);
     if (finishError) throw finishError;
     await supabase.from("youtube_upload_sessions").delete().eq("publication_id", candidate.id);
-    console.log(`Uploaded public YouTube video ${videoId} for publication ${candidate.id}.`);
+    console.log(`Uploaded YouTube video ${videoId} for publication ${candidate.id} with requested privacy ${requestedPrivacy}.`);
   } catch (error) {
     const message = String(error?.message || error).slice(0, 2000);
     await supabase.from("youtube_publications").update({
