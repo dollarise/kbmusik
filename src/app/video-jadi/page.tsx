@@ -358,15 +358,15 @@ export default function VideoJadiPage() {
     setAddingToLive(false);
   }
 
-  async function deletePublishedOutput() {
-    if (!selectedJob?.output_path || !youtubeVideoId || deletingOutput) return;
-    const confirmed = window.confirm("Hapus file MP4 hasil render dari Google Drive? Video yang sudah tayang di YouTube tidak akan terhapus.");
+  async function deleteVideoOutput() {
+    if (!selectedJob?.output_path || deletingOutput) return;
+    const confirmed = window.confirm("Hapus video hasil render ini dari menu Video Jadi dan pindahkan file MP4 ke Sampah Google Drive? Riwayat YouTube tidak dihapus.");
     if (!confirmed) return;
     setDeletingOutput(true);
     setError("");
     setNotice("");
     const { data, error: deleteError } = await supabase.functions.invoke("drive-storage", {
-      body: { action: "delete_published_output", job_id: selectedJob.id },
+      body: { action: "delete_video_output", job_id: selectedJob.id },
     });
     if (deleteError || data?.error) {
       let detail = data?.error || "";
@@ -385,7 +385,7 @@ export default function VideoJadiPage() {
       }
       setError(detail || deleteError?.message || "File hasil render gagal dihapus.");
     } else {
-      setNotice("File MP4 hasil render dipindahkan ke Sampah Google Drive. Video YouTube tetap aman.");
+      setNotice("Video dihapus dari Video Jadi. File MP4 dipindahkan ke Sampah Google Drive; riwayat dan video YouTube tidak dihapus.");
       setOutputLink("");
       await loadJobs();
     }
@@ -529,7 +529,7 @@ export default function VideoJadiPage() {
             <div className="card-heading"><div><h2>Thumbnail YouTube</h2><p>{selectedJob?.title}</p></div><span className="ratio-pill">16:9</span></div>
             {outputLink && <p className="drive-output-link"><a href={outputLink} target="_blank" rel="noreferrer">Buka video hasil render di Google Drive ↗</a></p>}
             {selectedJob?.output_path && <button className="youtube-send-button" type="button" onClick={() => void addToLiveLibrary()} disabled={addingToLive}>{addingToLive ? <Loader2 className="spin" size={16}/> : <RadioTower size={16}/>} {addingToLive ? "Menambahkan..." : "Jadikan Video Live"}</button>}
-            {selectedJob?.output_path && youtubeVideoId && <button className="delete-button" onClick={() => void deletePublishedOutput()} disabled={deletingOutput}>{deletingOutput ? <Loader2 className="spin" size={15}/> : <Trash2 size={15}/>} {deletingOutput ? "Menghapus file..." : "Hapus MP4 dari Google Drive"}</button>}
+            {selectedJob?.output_path && <button className="delete-button" onClick={() => void deleteVideoOutput()} disabled={deletingOutput}>{deletingOutput ? <Loader2 className="spin" size={15}/> : <Trash2 size={15}/>} {deletingOutput ? "Menghapus video..." : "Hapus video dari Video Jadi"}</button>}
             <div className="thumbnail-preview">
               {previewUrl ? <img src={previewUrl} alt="Pratinjau thumbnail video"/> : <div className="preview-placeholder"><ImagePlus size={30}/><b>Belum ada thumbnail</b><span>Tambahkan gambar 16:9 dengan teks atau identitas visual.</span></div>}
             </div>
