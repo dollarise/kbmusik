@@ -445,6 +445,9 @@ async function processYouTubeUpload() {
         const range = probe.headers.get("Range");
         const match = range && /bytes=0-(\d+)/.exec(range);
         start = match ? Number(match[1]) + 1 : 0;
+        if (!Number.isSafeInteger(start) || start < 0 || start > fileSize) {
+          throw new Error("Posisi byte sesi resumable YouTube tidak valid.");
+        }
       } else if (probe.status === 404 || probe.status === 410) {
         await supabase.from("youtube_publications").update({
           status: "needs_review", last_error: "Sesi upload YouTube kedaluwarsa/tidak ditemukan. Perlu pemeriksaan manual untuk mencegah video duplikat.",
@@ -496,7 +499,15 @@ async function processYouTubeUpload() {
       if (response.status === 308) {
         const range = response.headers.get("Range");
         const match = range && /bytes=0-(\d+)/.exec(range);
-        start = match ? Number(match[1]) + 1 : end;
+        // Google is authoritative: never assume the whole chunk arrived when Range is absent.
+        if (!match) {
+          throw new Error("YouTube belum mengonfirmasi byte yang diterima (HTTP 308 tanpa Range); sesi akan diperiksa ulang sebelum melanjutkan.");
+        }
+        const acknowledgedOffset = Number(match[1]) + 1;
+        if (!Number.isSafeInteger(acknowledgedOffset) || acknowledgedOffset <= start || acknowledgedOffset > end || acknowledgedOffset > fileSize) {
+          throw new Error("Posisi byte konfirmasi YouTube tidak valid; sesi upload perlu diperiksa ulang.");
+        }
+        start = acknowledgedOffset;
         const uploadProgress = Math.min(99, Math.floor((start / fileSize) * 100));
         await supabase.from("youtube_publications").update({ upload_progress: uploadProgress, updated_at: new Date().toISOString() }).eq("id", candidate.id).eq("status", "uploading");
         continue;
