@@ -47,9 +47,8 @@ export default function WorkspaceFrame({ children }: { children: React.ReactNode
   return (
     <div className="shell">
       <aside className="sidebar">
-        <a className="brand brand-link" href="/">
-          <span className="brand-mark brand-logo-mark"><img src="/kbmusik-symbol.svg" alt="KBMusik logo"/></span>
-          <span>KBMusik<small>INSTRUMEN</small></span>
+        <a className="brand brand-link brand-logo-only" href="/" aria-label="KBMusik">
+          <span className="brand-mark brand-logo-mark"><img src="/kbmusic-symbol.svg" alt="KBMusik"/></span>
         </a>
         <div className="workspace-label">WORKSPACE</div>
         <nav>
