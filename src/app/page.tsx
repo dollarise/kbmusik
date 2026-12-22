@@ -115,6 +115,26 @@ export default function YouTubeLivePage() {
     setBusy("");
   }
 
+  async function removeLiveAsset(assetId: string, restoreToVideoJadi: boolean) {
+    const message = restoreToVideoJadi
+      ? "Kembalikan video ini ke Video Jadi? Video akan dihapus dari daftar Video Live, tetapi file Google Drive tetap aman."
+      : "Hapus video ini dari daftar Video Live? File asli di Google Drive tidak akan dihapus.";
+    if (!window.confirm(message)) return;
+    setBusy(assetId); setError(""); setNotice("");
+    const { data, error: invokeError } = await supabase.functions.invoke("youtube-live", {
+      body: { action: restoreToVideoJadi ? "unselect_asset" : "remove_asset", asset_id: assetId },
+    });
+    if (invokeError || data?.error) {
+      setError(data?.error || invokeError?.message || "Video gagal dihapus dari daftar LIVE.");
+    } else {
+      setNotice(restoreToVideoJadi
+        ? "Video dikembalikan ke Video Jadi. File Google Drive tetap aman."
+        : "Video dihapus dari daftar Video Live. File Google Drive tetap aman.");
+      await load();
+    }
+    setBusy("");
+  }
+
   async function stop(sessionId: string) {
     if (!window.confirm("Hentikan jadwal atau siaran LIVE ini?")) return;
     setBusy(sessionId); setError(""); setNotice("");
@@ -182,9 +202,17 @@ export default function YouTubeLivePage() {
                 <div className="youtube-connect-icon" style={{ marginLeft: 0 }}><Video size={24}/></div>
                 <h2 style={{ fontSize: 15, lineHeight: 1.5, overflowWrap: "anywhere" }}>{asset.name}</h2>
                 <p style={{ color: "var(--muted)", fontSize: 12 }}>{asset.mime_type || "Video"}{asset.duration_seconds ? " · " + Math.round(asset.duration_seconds / 60) + " menit" : ""}</p>
-                <a className="youtube-connect-button" href="/live" style={{ display: "inline-flex", textDecoration: "none", marginTop: 8 }}>
-                  <RadioTower size={15}/> Gunakan untuk LIVE
-                </a>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+                  <a className="youtube-connect-button" href="/live" style={{ display: "inline-flex", textDecoration: "none" }}>
+                    <RadioTower size={15}/> Gunakan untuk LIVE
+                  </a>
+                  <button className="delete-button" onClick={() => void removeLiveAsset(asset.id, false)} disabled={busy !== ""}>
+                    {busy === asset.id ? <Loader2 className="spin" size={14}/> : null} Hapus
+                  </button>
+                  <button className="refresh-button" onClick={() => void removeLiveAsset(asset.id, true)} disabled={busy !== ""}>
+                    Kembalikan ke Video Jadi
+                  </button>
+                </div>
               </section>
             ))}
           </div>
