@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { CheckCircle2, CloudUpload, ImagePlus, Loader2, RadioTower, RefreshCw, Trash2, Youtube, Send } from "lucide-react";
-import { buildYouTubeDescription, buildYouTubeTags, recommendPlaylistId } from "@/lib/youtube-sop";
+import { buildYouTubeDescription, buildYouTubeTags, normalizeDurationInTitle, sanitizeYouTubeTags, recommendPlaylistId } from "@/lib/youtube-sop";
 
 type VideoJob = {
   id: string;
@@ -13,6 +13,7 @@ type VideoJob = {
   created_at: string;
   finished_at?: string | null;
   status: string;
+  duration_hours?: number | null;
 };
 
 const BUCKET = "kbmusik-thumbnails";
@@ -67,7 +68,7 @@ export default function VideoJadiPage() {
     setUserId(authData.user.id);
     const { data, error: jobsError } = await supabase
       .from("production_jobs")
-      .select("id,title,output_path,thumbnail_path,created_at,finished_at,status,live_selected_at")
+      .select("id,title,output_path,thumbnail_path,created_at,finished_at,status,duration_hours,live_selected_at")
       .eq("user_id", authData.user.id)
       .eq("status", "completed")
       .is("live_selected_at", null)
@@ -88,9 +89,9 @@ export default function VideoJadiPage() {
 
   useEffect(() => {
     if (!selectedJob) return;
-    setPublishTitle(selectedJob.title);
+    setPublishTitle(normalizeDurationInTitle(selectedJob.title, Number(selectedJob.duration_hours || 0)));
     setPublishDescription(buildYouTubeDescription(selectedJob.title));
-    setPublishTags(buildYouTubeTags(selectedJob.title));
+    setPublishTags(sanitizeYouTubeTags(buildYouTubeTags(selectedJob.title)).join(", "));
     setSelectedPlaylistId(recommendPlaylistId(selectedJob.title, youtubePlaylists));
   }, [selectedJob?.id, selectedJob?.title, youtubePlaylists]);
 
@@ -405,7 +406,7 @@ export default function VideoJadiPage() {
     const confirmed = window.confirm(`Jadwalkan video ini pada ${publishDate} pukul 09.00 WIB dengan privasi ${privacyLabel}?`);
     if (!confirmed) return;
     setPublishing(true); setPublishingJobId(job.id); setError(""); setNotice("");
-    const title = job.title.trim();
+    const title = normalizeDurationInTitle(publishTitle || job.title, Number(job.duration_hours || 0));
     const { data: uploadedHistory, error: historyError } = await supabase.functions.invoke("youtube-oauth", { body: { action: "list_uploaded_video_titles" } });
     if (historyError || uploadedHistory?.error || uploadedHistory?.truncated || !Array.isArray(uploadedHistory?.titles)) {
       setError(uploadedHistory?.error || "Riwayat unggahan YouTube belum berhasil diperiksa lengkap. Upload dibatalkan untuk mencegah judul ganda.");
@@ -418,8 +419,8 @@ export default function VideoJadiPage() {
     }
     const { data, error: requestError } = await supabase.functions.invoke("youtube-upload-request", {
       body: { action: "request_scheduled_upload", job_id: job.id, title, scheduled_at: scheduledAt,
-        description: buildYouTubeDescription(job.title),
-        tags: buildYouTubeTags(job.title).split(",").map((tag) => tag.trim()).filter(Boolean),
+        description: publishDescription,
+        tags: sanitizeYouTubeTags(publishTags),
         playlist_id: recommendPlaylistId(job.title, youtubePlaylists) || null, privacy_status: publishPrivacy },
     });
     if (requestError || !data?.success) setError(data?.error || requestError?.message || "Permintaan upload tidak berhasil dibuat.");
@@ -542,6 +543,8 @@ export default function VideoJadiPage() {
             <div className="youtube-note"><Youtube size={17}/><span><b>Unggah ke YouTube</b><small>Pilih privasi Public, Private, atau Unlisted sebelum menjadwalkan upload.</small></span></div>
             <div className="publication-form">
               <label>Judul YouTube<input value={publishTitle} maxLength={100} readOnly aria-readonly="true"/></label>
+              {selectedJob?.duration_hours && <small className="publication-help">Durasi target: {selectedJob.duration_hours} jam. Keterangan durasi pada judul diselaraskan otomatis sebelum upload.</small>}
+              <small className="publication-help">Pemeriksaan metadata: tag nomor seri dan nama file internal dibersihkan otomatis; tag duplikat dan tag melebihi 500 karakter dibuang.</small>
               <label>Deskripsi<textarea value={publishDescription} rows={5} maxLength={5000} onChange={(event) => setPublishDescription(event.target.value)} placeholder="Deskripsi video YouTube"/></label>
               <label>Tag, pisahkan dengan koma<input value={publishTags} onChange={(event) => setPublishTags(event.target.value)} placeholder="ambient music, sleep, rain"/></label>
               <label>Playlist YouTube<select value={selectedPlaylistId} onChange={(event) => setSelectedPlaylistId(event.target.value)}><option value="">Jangan masukkan ke playlist</option>{youtubePlaylists.map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.title} · {playlist.privacyStatus}</option>)}</select></label>

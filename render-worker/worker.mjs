@@ -49,6 +49,23 @@ async function runFfmpeg(args, onProgress) {
   });
 }
 
+
+async function probeVideoDurationSeconds(videoPath) {
+  return await new Promise((resolve, reject) => {
+    const child = spawn("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", videoPath], { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
+    child.stderr.on("data", (chunk) => { stderr = (stderr + chunk.toString()).slice(-2000); });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      const duration = Number(stdout.trim());
+      if (code !== 0 || !Number.isFinite(duration) || duration <= 0) reject(new Error(stderr || "Durasi MP4 tidak dapat dibaca."));
+      else resolve(duration);
+    });
+  });
+}
+
 async function driveRequest(body) {
   const action = String(body?.action || "unknown");
   console.log(`Drive request started: ${action}.`);
@@ -377,7 +394,7 @@ async function processYouTubeUpload() {
     if (!candidate.production_job_id) throw new Error("Jadwal publikasi tidak terhubung dengan hasil render.");
     console.log(`Publication ${candidate.id}: checking rendered job record.`);
     const { data: job, error: jobError } = await supabase.from("production_jobs")
-      .select("output_path,title,thumbnail_path").eq("id", candidate.production_job_id).eq("user_id", candidate.user_id).maybeSingle();
+      .select("output_path,title,thumbnail_path,duration_hours").eq("id", candidate.production_job_id).eq("user_id", candidate.user_id).maybeSingle();
     if (jobError || !job?.output_path) throw new Error("File hasil render tidak ditemukan di Google Drive.");
     console.log(`Publication ${candidate.id}: rendered job found; Drive file reference is present.`);
 
@@ -400,6 +417,16 @@ async function processYouTubeUpload() {
     const fileSize = (await stat(videoPath)).size;
     console.log(`Publication ${candidate.id}: Drive download finished (${fileSize} bytes).`);
     if (!fileSize) throw new Error("File video kosong.");
+    const actualDuration = await probeVideoDurationSeconds(videoPath);
+    const expectedDuration = Number(job.duration_hours || 0) * 3600;
+    if (expectedDuration > 0 && Math.abs(actualDuration - expectedDuration) > Math.max(90, expectedDuration * 0.01)) {
+      const actualMinutes = Math.round(actualDuration / 60);
+      const expectedMinutes = Math.round(expectedDuration / 60);
+      const message = `Durasi MP4 tidak sesuai target render: aktual ${actualMinutes} menit, target ${expectedMinutes} menit. Upload dihentikan untuk pemeriksaan.`;
+      await supabase.from("youtube_publications").update({ status: "needs_review", last_error: message, updated_at: new Date().toISOString() }).eq("id", candidate.id).eq("status", "uploading");
+      console.error(`Publication ${candidate.id}: ${message}`);
+      return true;
+    }
 
     const requestedPrivacy = ["public", "private", "unlisted"].includes(candidate.privacy_status) ? candidate.privacy_status : "public";
     const youtubeStatus = {
