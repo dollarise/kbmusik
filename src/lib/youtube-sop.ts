@@ -93,32 +93,6 @@ export function buildYouTubeTags(title: string) {
   return result.join(", ");
 }
 
-
-export function sanitizeYouTubeTags(input: string | string[]) {
-  const source = Array.isArray(input) ? input : String(input || "").split(",");
-  const tags: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of source) {
-    let tag = String(raw || "").trim().replace(/\s+/g, " ");
-    tag = tag.replace(/^\d{1,3}\s+(?=[a-z])/i, "").replace(/\b(?:redvid\s*io|redvid\.io)\b/gi, "").trim();
-    const key = tag.toLocaleLowerCase();
-    if (!tag || seen.has(key)) continue;
-    if (tags.join(", ").length + tag.length + (tags.length ? 2 : 0) > 500) continue;
-    tags.push(tag);
-    seen.add(key);
-  }
-  return tags;
-}
-
-export function normalizeDurationInTitle(title: string, durationHours: number) {
-  if (!Number.isFinite(durationHours) || durationHours <= 0) return title.trim();
-  const hours = Math.round(durationHours * 100) / 100;
-  const label = Number.isInteger(hours) ? String(hours) : String(hours).replace(/\.?0+$/, "");
-  const replacement = `${label} ${hours === 1 ? "Hour" : "Hours"}`;
-  const durationPattern = /\b\d+(?:\.\d+)?\s*(?:hours?|hrs?)\b/i;
-  return durationPattern.test(title) ? title.replace(durationPattern, replacement).replace(/\s+/g, " ").trim() : title.trim();
-}
-
 export function recommendPlaylistId(title: string, playlists: Array<{ id: string; title: string }>) {
   const theme = getVideoTheme(title);
   const patterns: Record<string, RegExp> = {

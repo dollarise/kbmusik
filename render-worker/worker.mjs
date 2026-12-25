@@ -21,7 +21,7 @@ function normalizeYouTubeTags(input) {
   const tags = [];
   const seen = new Set();
   for (const value of source) {
-    const tag = String(value || "").trim().replace(/\s+/g, " ");
+    const tag = String(value || "").trim().replace(/^\d{1,3}\s+(?=[a-z])/i, "").replace(/\b(?:redvid\s*io|redvid\.io)\b/gi, "").replace(/\s+/g, " ").trim();
     const key = tag.toLocaleLowerCase();
     if (!tag || seen.has(key)) continue;
     const nextLength = tags.join(", ").length + tag.length + (tags.length ? 2 : 0);
