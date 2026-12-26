@@ -46,3 +46,46 @@ with check (
 revoke insert on public.production_jobs from authenticated;
 grant insert (user_id, title, duration_hours, music_asset_id, music_asset_ids, background_asset_id, status, progress)
 on public.production_jobs to authenticated;
+
+
+-- Include selected audio IDs in the claimed job payload for the render worker.
+create or replace function public.kbmusik_claim_next_job(p_worker_id text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $function$
+declare
+  v_job public.production_jobs%rowtype;
+  v_music public.media_assets%rowtype;
+  v_video public.media_assets%rowtype;
+begin
+  select * into v_job
+  from public.production_jobs
+  where status = 'queued'
+  order by created_at
+  for update skip locked
+  limit 1;
+
+  if not found then return null; end if;
+
+  select * into v_music from public.media_assets where id = v_job.music_asset_id and user_id = v_job.user_id;
+  select * into v_video from public.media_assets where id = v_job.background_asset_id and user_id = v_job.user_id;
+
+  if v_music.id is null or v_video.id is null then
+    update public.production_jobs set status='failed', error_message='File musik atau video latar tidak ditemukan.', finished_at=now(), updated_at=now() where id=v_job.id;
+    return null;
+  end if;
+
+  update public.production_jobs
+  set status='processing', progress=1, worker_id=p_worker_id, attempt_count=attempt_count+1, started_at=now(), updated_at=now(), error_message=null
+  where id=v_job.id;
+
+  return jsonb_build_object(
+    'id',v_job.id,'user_id',v_job.user_id,'title',v_job.title,'duration_hours',v_job.duration_hours,
+    'music_storage_path',v_music.storage_path,'music_name',v_music.name,
+    'music_asset_ids',v_job.music_asset_ids,
+    'video_storage_path',v_video.storage_path,'video_name',v_video.name
+  );
+end;
+$function$;
