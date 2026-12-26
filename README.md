@@ -62,8 +62,9 @@ No credentials, code, or infrastructure are shared with other projects. Secrets 
 ## Render worker
 
 The FFmpeg worker lives in `render-worker/` and consumes jobs atomically through the
-`kbmusik_claim_next_job` Supabase RPC. It uses exactly one audio asset and one looping
-background video, then uploads the finished MP4 to Google Drive. Supabase stores only asset metadata, job state, and queue information (plus small private thumbnails).
+`kbmusik_claim_next_job` Supabase RPC. Each production can combine one to six audio assets
+with one looping background video; multiple audio tracks are mixed into a single soundtrack
+before the finished MP4 is uploaded to Google Drive. Supabase stores only asset metadata, job state, and queue information (plus small private thumbnails).
 
 Run it in a container built from `render-worker/Dockerfile`. Required environment:
 - `SUPABASE_URL`
