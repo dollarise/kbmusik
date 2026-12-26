@@ -6,7 +6,7 @@ const GITHUB_TOKEN = Deno.env.get("GITHUB_TOKEN")!;
 const APP_BASE_URL = Deno.env.get("APP_BASE_URL") || "https://kbmusik.web.id";
 
 function corsHeadersFor(origin: string) {
-  const isPreviewOrigin = /^https:\/\/[a-z0-9-]+\\.kbgiling\\.pages\\.dev$/.test(origin);
+  const isPreviewOrigin = origin.startsWith("https://") && origin.endsWith(".kbgiling.pages.dev") && origin !== "https://kbgiling.pages.dev";
   const allowedOrigin = origin === APP_BASE_URL || isPreviewOrigin ? origin : APP_BASE_URL;
   return {
     "Access-Control-Allow-Origin": allowedOrigin,
@@ -25,7 +25,7 @@ function json(data: unknown, status = 200, origin = APP_BASE_URL) {
 
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("Origin") || APP_BASE_URL;
-  const isPreviewOrigin = /^https:\/\/[a-z0-9-]+\\.kbgiling\\.pages\\.dev$/.test(origin);
+  const isPreviewOrigin = origin.startsWith("https://") && origin.endsWith(".kbgiling.pages.dev") && origin !== "https://kbgiling.pages.dev";
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeadersFor(origin) });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405, origin);
 
