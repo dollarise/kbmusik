@@ -200,19 +200,47 @@ async function processJob(job) {
   try {
     dir = await mkdtemp(path.join(tmpdir(), "kbmusik-"));
     const video = path.join(dir, "background-input");
-    const audio = path.join(dir, "music-input");
     const output = path.join(dir, "final.mp4");
     const seconds = Number(job.duration_hours) * 3600;
+    const musicAssetIds = Array.isArray(job.music_asset_ids) ? job.music_asset_ids.filter(Boolean).slice(0, 6) : [];
+    let musicStoragePaths = [];
+    if (musicAssetIds.length) {
+      const { data: audioAssets, error: audioAssetsError } = await supabase.from("media_assets")
+        .select("id,storage_path").eq("user_id", job.user_id).eq("asset_type", "audio").in("id", musicAssetIds);
+      if (audioAssetsError) throw audioAssetsError;
+      const assetsById = new Map((audioAssets || []).map((asset) => [asset.id, asset.storage_path]));
+      if (musicAssetIds.some((id) => !assetsById.has(id))) throw new Error("Satu atau lebih file musik tidak ditemukan atau bukan milik akun ini.");
+      musicStoragePaths = musicAssetIds.map((id) => assetsById.get(id));
+    } else if (job.music_storage_path) {
+      // Backward compatibility for jobs created before multi-track music support.
+      musicStoragePaths = [job.music_storage_path];
+    }
+    if (!musicStoragePaths.length || musicStoragePaths.length > 6) throw new Error("Produksi harus memiliki 1 sampai 6 file musik.");
     await downloadAsset(job.user_id, job.video_storage_path, video);
-    await downloadAsset(job.user_id, job.music_storage_path, audio);
+    const audioPaths = musicStoragePaths.map((_, index) => path.join(dir, `music-${index + 1}-input`));
+    for (let index = 0; index < musicStoragePaths.length; index++) {
+      await downloadAsset(job.user_id, musicStoragePaths[index], audioPaths[index]);
+    }
     await updateJob(job.id, { progress: 3 });
-    await runFfmpeg([
-      "-hide_banner","-y","-stream_loop","-1","-i",video,"-stream_loop","-1","-i",audio,
-      "-map","0:v:0","-map","1:a:0","-t",String(seconds),
+    const ffmpegArgs = ["-hide_banner", "-y", "-stream_loop", "-1", "-i", video];
+    for (const audioPath of audioPaths) ffmpegArgs.push("-stream_loop", "-1", "-i", audioPath);
+    if (audioPaths.length === 1) {
+      ffmpegArgs.push("-map", "0:v:0", "-map", "1:a:0");
+    } else {
+      const mixInputs = audioPaths.map((_, index) => `[${index + 1}:a:0]`).join("");
+      ffmpegArgs.push(
+        "-filter_complex",
+        `${mixInputs}amix=inputs=${audioPaths.length}:duration=longest:dropout_transition=2:normalize=1[mixed_audio]`,
+        "-map", "0:v:0", "-map", "[mixed_audio]"
+      );
+    }
+    ffmpegArgs.push(
+      "-t", String(seconds),
       "-vf","scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,format=yuv420p",
       "-c:v","libx264","-preset",process.env.FFMPEG_PRESET || "veryfast","-crf",process.env.FFMPEG_CRF || "25",
       "-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart","-max_muxing_queue_size","2048","-progress","pipe:1","-nostats",output
-    ], (progress) => {
+    );
+    await runFfmpeg(ffmpegArgs, (progress) => {
       const match = /out_time_ms=(\d+)/.exec(progress);
       if (!match) return;
       const pct = Math.min(95, Math.max(3, Math.floor((Number(match[1]) / 1000000 / seconds) * 92) + 3));
