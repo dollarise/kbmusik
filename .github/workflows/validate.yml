@@ -1,7 +1,7 @@
 name: KBMusik validation
 on:
   push:
-    branches: [main, feature/youtube-metadata-sop]
+    branches: [main, feature/youtube-metadata-sop, preview/multi-audio-layers]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -23,7 +23,7 @@ jobs:
       - name: Lint changed YouTube metadata files
         env:
           ESLINT_USE_FLAT_CONFIG: "false"
-        run: npx eslint src/app/video-jadi/page.tsx src/lib/youtube-sop.ts --rule '@next/next/no-html-link-for-pages: off'
+        run: npx eslint app/video-jadi/page.tsx lib/youtube-sop.ts --rule '@next/next/no-html-link-for-pages: off'
       - name: Build application
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
