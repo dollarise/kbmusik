@@ -23,17 +23,28 @@ with check (
   and output_path is null
   and thumbnail_path is null
   and worker_id is null
-  and cardinality(music_asset_ids) between 1 and 6
-  and music_asset_id = music_asset_ids[1]
-  and not exists (
-    select 1
-    from unnest(music_asset_ids) as selected(asset_id)
-    where not exists (
-      select 1 from public.media_assets m
-      where m.id = selected.asset_id
-        and m.user_id = (select auth.uid())
-        and m.asset_type = 'audio'
+  and (
+    cardinality(music_asset_ids) = 0
+    or (
+      cardinality(music_asset_ids) between 1 and 6
+      and music_asset_id = music_asset_ids[1]
+      and not exists (
+        select 1
+        from unnest(music_asset_ids) as selected(asset_id)
+        where not exists (
+          select 1 from public.media_assets m
+          where m.id = selected.asset_id
+            and m.user_id = (select auth.uid())
+            and m.asset_type = 'audio'
+        )
+      )
     )
+  )
+  and exists (
+    select 1 from public.media_assets legacy_music
+    where legacy_music.id = music_asset_id
+      and legacy_music.user_id = (select auth.uid())
+      and legacy_music.asset_type = 'audio'
   )
   and exists (
     select 1 from public.media_assets v
